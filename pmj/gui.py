@@ -105,7 +105,7 @@ def run_gui(initial=None) -> None:
     topbar = ttk.Frame(outer)
     topbar.pack(fill="x")
     ttk.Label(topbar, text="分布报表生成器", style="Hdr.TLabel").pack(side="left")
-    ttk.Label(topbar, text="   Ball_Value → 直方图 + Normal Quantile Plot → 定尺寸 PNG",
+    ttk.Label(topbar, text="   Ball_Value → 直方图 + QQ + 箱线图 + CDF + 统计表 → 定尺寸 PNG",
               style="Sub.TLabel").pack(side="left", pady=(3, 0))
 
     body = ttk.Frame(outer)
@@ -168,6 +168,7 @@ def run_gui(initial=None) -> None:
     var_outdir = tk.StringVar(value="")
     var_auto_out = tk.BooleanVar(value=bool(cfg.get("auto_out", True)))
     var_summary_csv = tk.BooleanVar(value=bool(cfg.get("summary_csv", True)))
+    var_extras = tk.BooleanVar(value=bool(cfg.get("extras", True)))
 
     def refresh_summary():
         files = state["files"]
@@ -307,6 +308,10 @@ def run_gui(initial=None) -> None:
 
     card_check(c_out, "自动在源文件旁建 dist_out 目录", var_auto_out)
     card_check(c_out, "批量时输出 summary.csv 汇总表", var_summary_csv)
+    card_check(c_out, "扩展报表：箱线图 / CDF / AD / Pp·Ppk", var_extras)
+    tk.Label(c_out, text="关闭则回到经典 3 图型；扩展项需要 scipy（交付 exe 已内置）",
+             bg=CARD, fg=MUT, font=(ui_font, 8), anchor="w", wraplength=352,
+             justify="left").pack(fill="x")
 
     # ---------------- 操作 ----------------
     act = tk.Frame(left, bg=BG)
@@ -384,6 +389,17 @@ def run_gui(initial=None) -> None:
             raise ValueError("Bins 至少为 2")
         return size, lsl, usl, bins
 
+    def extras_spec():
+        """UI 开关 → extras 规格；无 scipy 时自动回退并提示，避免界面与输出不一致。"""
+        if not var_extras.get():
+            return ""
+        from .stats import inference as inf
+        if not inf.scipy_available():
+            var_extras.set(False)
+            log("[提示] 未检测到 scipy，已自动切换为经典 3 图型报表")
+            return ""
+        return "all"
+
     def current_selection():
         sel = lb.curselection()
         if sel:
@@ -406,7 +422,8 @@ def run_gui(initial=None) -> None:
             matplotlib.use("TkAgg")
             from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
             fig = build_figure(ds, s, size=size, bins=bins,
-                               title=f"{ds.name}   |   {ds.column}")
+                               title=f"{ds.name}   |   {ds.column}",
+                               extras=extras_spec())
             # 预览按可用区域缩放，避免超出窗口
             panel.update_idletasks()
             avail_w = max(420, panel.winfo_width() - 4)
@@ -458,6 +475,7 @@ def run_gui(initial=None) -> None:
 
         col = var_col.get().strip() or None
         want_summary = var_summary_csv.get()
+        want_extras = extras_spec()
         state["busy"] = True
         state["cancel"] = False
         toggle_buttons()
@@ -486,7 +504,7 @@ def run_gui(initial=None) -> None:
                         tag = f"{name}_{i:03d}_dist.png"
                     _, s = process_one(f, os.path.join(outdir, tag), size=size,
                                        column=col, lsl=lsl, usl=usl, bins=bins,
-                                       fig=shared)
+                                       fig=shared, extras=want_extras)
                     rows.append((name, s))
                     cpk = "—" if math.isnan(s.cpk) else f"{s.cpk:.3f}"
                     root.after(0, log, f"  [{i}/{len(files)}] {name}  "
@@ -534,7 +552,8 @@ def run_gui(initial=None) -> None:
         return {"lsl": var_lsl.get().strip(), "usl": var_usl.get().strip(),
                 "bins": var_bins.get().strip(), "size": var_size.get(),
                 "auto_out": bool(var_auto_out.get()),
-                "summary_csv": bool(var_summary_csv.get())}
+                "summary_csv": bool(var_summary_csv.get()),
+                "extras": bool(var_extras.get())}
 
     def on_close():
         try:

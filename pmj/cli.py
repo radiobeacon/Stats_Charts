@@ -11,7 +11,7 @@ from .core.theme import setup_fonts as _setup_fonts
 from .data.reader import find_csvs
 from .gui import run_gui
 from .output import process_one, write_summary
-from .reports.extras import parse_extras
+from .reports.extras import resolve_extras
 
 
 def main(argv=None) -> int:
@@ -26,12 +26,19 @@ def main(argv=None) -> int:
     ap.add_argument("--size", default="1/4K", help="1/4K | 4K | 1920x1080 ...")
     ap.add_argument("--batch", action="store_true", help="输入为目录时批量处理")
     ap.add_argument("--title", default=None, help="自定义标题")
-    ap.add_argument("--extras", default="", help="可选报表项，逗号分隔：boxplot,cdf,ad_p,ppk,all（默认全部关闭；仅 CLI 生效）")
+    ap.add_argument("--extras", default=None,
+                    help="扩展报表项，逗号分隔：boxplot,cdf,ad_p,ppk,all；"
+                         "默认全部开启；none / off 关闭")
+    ap.add_argument("--no-extras", action="store_true",
+                    help="关闭全部扩展报表项，回到经典 3 图型（不需要 scipy）")
     # 允许把 CSV / 文件夹直接拖到 exe 图标上启动（位置参数，可多个）
     ap.add_argument("paths", nargs="*", help="拖放的文件或目录（等同 GUI 载入）")
     args = ap.parse_args(argv)
+    if args.no_extras and args.extras is not None:
+        print("--no-extras 与 --extras 不能同时使用", file=sys.stderr)
+        return 2
     try:
-        extras = parse_extras(args.extras)
+        extras = () if args.no_extras else resolve_extras(args.extras)
     except ValueError as e:
         print(str(e), file=sys.stderr)
         return 2

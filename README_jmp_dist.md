@@ -1,9 +1,10 @@
-# 分布报表生成器（Histogram + Normal Quantile Plot）
+# 分布报表生成器（JMP Distribution 风格）
 
 读取焊点量测 CSV，用 `Ball_Value` 生成 JMP `Distribution` 风格的
-**直方图 + Normal Quantile Plot** 报表图，输出固定尺寸 PNG。
+**直方图 + Normal Quantile Plot + 离群值箱线图 + 经验 CDF + 统计表** 报表图，
+输出固定尺寸 PNG。
 
-交付物就是 **`dist/分布报表生成器.exe` 这一个文件**（约 40 MB）。
+交付物就是 **`dist/分布报表生成器.exe` 这一个文件**（约 76 MB，已内置 scipy）。
 把它单独拷到别的电脑即可运行，不需要带上本目录下的任何其他文件。
 
 ---
@@ -23,9 +24,9 @@
 设置好 LSL / USL 后点 **生成全部图片**，图片输出到 `dist_out` 目录，
 批量时同目录还会生成 `summary.csv` 汇总表。
 
-> 首次启动实测约 22 秒（单文件 exe 需把运行时解压到临时目录，
-> 还会生成 matplotlib 字体缓存）。若改用含 scipy 的试验版 exe 约 27 秒，
-> 体积 75.5 MB，代价与构建方式见第七节。
+> 首次启动实测约 27 秒（单文件 exe 需把运行时解压到临时目录，
+> 还会生成 matplotlib 字体缓存；内含 scipy 的交付版比早期 40 MB 版多约 5 秒）。
+> 体积与构建方式见第七节。
 
 界面里的 LSL / USL / 尺寸 / 复选框设置会记住，下次打开保持上次状态
 （保存在 exe 同目录的 `jmp_dist_config.json`；若目录只读则自动跳过，不影响使用）。
@@ -42,12 +43,12 @@
 | .NET / Java / 其他 | 不需要 |
 | 联网 | 不需要，全程离线 |
 | 安装 / 管理员权限 | 不需要，双击即用；建议放在可写目录 |
-| 磁盘 | 约 40 MB（exe）+ 临时解压空间约 150 MB |
+| 磁盘 | 约 76 MB（exe）+ 临时解压空间约 250 MB |
 
 **不支持**：Windows 7 / 8.1、32 位 Windows（内嵌的 Python 3.14 运行时已放弃这些系统）。
 
-exe 内已打包：Python 3.14 运行时、numpy、matplotlib、Pillow、Tcl/Tk、
-VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个字体文件）。
+exe 内已打包：Python 3.14 运行时、numpy、matplotlib、Pillow、**scipy**、
+Tcl/Tk、VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个字体文件）。
 中文使用系统自带「微软雅黑」，Windows 10/11 均自带，无需另装字体。
 
 程序只会在两处写文件：exe 同目录的 `jmp_dist_config.json`（设置）与
@@ -77,9 +78,10 @@ VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个字体文�
 | `--size` | `1/4K`(1920×1080，默认) / `4K`(3840×2160) / `1920x1080` 等 |
 | `--batch` | 输入为目录时批量处理 |
 | `--title` | 自定义图表标题 |
-| `--extras` | 可选报表项，逗号分隔：`boxplot,cdf,ad_p,ppk,all`（默认全部关闭，详见第四节末） |
+| `--extras` | 扩展报表项，逗号分隔：`boxplot,cdf,ad_p,ppk,all`；**默认全部开启**，`none` 关闭（详见第四节末） |
+| `--no-extras` | 关闭全部扩展项，回到经典 3 图型（不需要 scipy） |
 
-退出码：`0` 成功，`2` 输入路径不存在或没有找到 CSV。
+退出码：`0` 成功，`2` 输入路径不存在 / 没有找到 CSV / 参数非法。
 命令行模式下出错只返回退出码，不弹窗，不会卡住批处理脚本。
 
 ---
@@ -89,12 +91,15 @@ VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个字体文�
 - **直方图** — 叠加正态曲线、Mean / Median 竖线、LSL / USL 规格线
 - **Normal Quantile Plot** — 散点 + 最小二乘拟合线，附拟合方程与 R²，
   规格限以水平线标出（尾部偏离一眼可见）
+- **Outlier Box Plot** — Tukey 1.5×IQR 离群值箱线图，标题标出离群点数
+- **Empirical CDF** — 经验 CDF 阶梯线 + 正态拟合 CDF + 规格线
 - **Quantiles** — minimum / 0.5% / 2.5% / 10% / 25% / 50% / 75% / 90% /
   97.5% / 99.5% / maximum
 - **Summary Statistics** — N、Mean、Std Dev、Std Err、95% CI、Variance、
   CV%、Skewness、Kurtosis、Min/Max，以及 Cp / Cpk
 - **Assessment** — 5 行细分判定：`Cpk Rating`、`Normality (R²)`、
   `Skewness`、`Kurtosis`、`QQ Tail`（规则见第六节）
+- **Extended Statistics** — Anderson-Darling A²、AD p 值、Pp / Ppk（整体 σ 口径）
 
 > **图片内所有文字均为英文**（标题、坐标轴、图例、分位数表、统计表、
 > 判定结论、页脚），便于直接放进英文报告或 PPT。GUI 操作界面仍为中文。
@@ -104,11 +109,12 @@ VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个字体文�
 批量输出的 `summary.csv`（UTF-8 BOM，Excel 直接打开）含每个 UNIT 的全部
 统计量与 Cpk，排序一下就能找出最差的单元。
 
-### 可选报表项（Phase 1 切片，默认关闭）
+### 扩展报表项（Phase 1，默认全开）
 
-`--extras` 按需开启 4 项，**默认全部关闭**，所以现有报表与 PNG 逐字节不变：
+4 项扩展能力**默认全部启用**，左列为 4 行（直方图 / QQ / 箱线图 / CDF），
+右侧表格追加 `Extended Statistics` 区块。按需精简或回退：
 
-| 开关 | 新增内容 |
+| 开关 | 内容 |
 |---|---|
 | `boxplot` | 离群值箱线图（Tukey 1.5×IQR，标题标出离群点数量） |
 | `cdf` | 经验 CDF 阶梯线 + 正态拟合 CDF + 规格线 |
@@ -116,19 +122,31 @@ VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个字体文�
 | `ppk` | `Extended Statistics` 两行：Pp / Ppk（整体 σ 口径） |
 
 ```
-python jmp_dist.py -i X1_Y1.csv -o out.png --lsl 40 --usl 65 --extras all
+# 默认即全部开启，无需加参数
+python jmp_dist.py -i X1_Y1.csv -o out.png --lsl 40 --usl 65
+
+# 只保留部分
 python jmp_dist.py -i X1_Y1.csv -o out.png --lsl 40 --usl 65 --extras boxplot,ppk
+
+# 回到经典 3 图型（与 Phase 1 之前的 PNG 逐字节一致）
+python jmp_dist.py -i X1_Y1.csv -o out.png --lsl 40 --usl 65 --no-extras
+python jmp_dist.py -i X1_Y1.csv -o out.png --lsl 40 --usl 65 --extras none
 ```
 
-- **需要 scipy**：这几项通过 `pmj/stats/inference.py` 懒加载，源码环境需装
-  `requirements-dev.txt`。当前交付的 `dist/分布报表生成器.exe`（40 MB，不含
-  scipy）是改版前构建的，**没有该参数**；等正式切到含 scipy 的构建后开放。
+GUI 的「扩展报表：箱线图 / CDF / AD / Pp·Ppk」复选框默认勾选，设置会被记住；
+取消勾选等价于 `--no-extras`。
+
+- **需要 scipy**：扩展项通过 `pmj/stats/inference.py` 懒加载，源码环境需装
+  `requirements.txt`；**交付 exe 已内置 scipy**。若环境里没有 scipy，
+  `render()` 会自动回退到经典 3 图型并在 stderr 打印提示，不会崩溃。
 - **AD p 值口径**：scipy 表插值 p 值（上限 0.15），**不等于** JMP/Minitab 的
   Stephens 解析 p 值；以 A² 统计量为权威，详见 `tests/golden/manifest.json`。
 - **Pp/Ppk 口径**：整体 σ，与报表现有 Cp/Cpk 的 σ 定义不同，不要直接比较数值。
-- 开启后左列从 2 行变为 3~4 行，右侧表格追加 `Extended Statistics` 区块；
-  默认关闭时 `python tests/verify_png_baseline.py` 的 26 张 PNG sha256 全部一致。
-  开启效果见示例图 `out/normal_n156_extras.png`。
+- **双回归基线**：`tests/verify_png_baseline.py` 同时锁定默认（26 张）与
+  classic（26 张）两套 PNG 的 sha256；classic 一套与 Phase 1 之前逐字节一致。
+  默认效果见示例图 `out/normal_n156_extras.png`。
+- **性能**：默认扩展报表比 classic 多约 44% 的单张出图耗时（20 case 实测
+  1.875 s/张 vs 1.304 s/张，非复用 figure 场景）；批量复用 figure 会更快。
 
 ---
 
@@ -209,18 +227,18 @@ python jmp_dist.py                     # 打开界面
 python jmp_dist.py -i X1_Y1.csv        # 带文件直接打开界面
 ```
 
-**运行时**依赖：`numpy`、`matplotlib`、`tkinter`（Python 自带）、`Pillow`
-（见 `requirements.txt`）。交付的 exe **仍不打包 scipy / pandas** ——
-t 分布分位数与 CDF 在 `pmj/stats/distributions.py` 内实现，与
-`scipy.stats.t` 的偏差 < 1e-10（黄金对照集实测）。
+**运行时**依赖：`numpy`、`matplotlib`、`tkinter`（Python 自带）、`Pillow`、
+**`scipy>=1.17`**（见 `requirements.txt`）。交付的 exe 已内置 scipy，
+不打包 pandas / statsmodels。t 分布分位数与 CDF 仍在
+`pmj/stats/distributions.py` 内零依赖实现，与 `scipy.stats.t` 的偏差 < 1e-10
+（黄金对照集实测）；scipy 只服务于 4 项扩展报表项。
 
-**开发 / 验证**依赖：`scipy>=1.17`、`pytest`（见 `requirements-dev.txt`）。
-`jmp_dist.spec` 提供 `PMJ_WITH_SCIPY=1` 开关，可打包含 scipy 的试验版 exe。
-Phase 1 新增统计量通过 `pmj/stats/inference.py` 这个**可选运行时门面**调用
-scipy：它用 `importlib` 按名字懒加载 `pmj.stats.scipy_ref`，因此默认构建的
-import 链完全不碰 scipy；在没有 scipy 的环境里调用会抛出带安装指引的
-`RuntimeError`，而不是深层 `ImportError`。现有直方图 / QQ / 表格三项功能
-仍全部由零依赖核心计算，输出不变。
+**开发 / 验证**依赖：`pytest`（见 `requirements-dev.txt`，已含运行时集合）。
+Phase 1 扩展统计通过 `pmj/stats/inference.py` 门面调用 scipy：它用
+`importlib` 按名字懒加载 `pmj.stats.scipy_ref`，所以 `import jmp_dist` 的
+import 链完全不碰 scipy。没有 scipy 时 `render()` 自动回退经典报表，
+直接调用 inference API 则抛出带安装指引的 `RuntimeError`。
+`--no-extras` 路径不需要 scipy，输出与 Phase 1 之前逐字节一致。
 
 ### 包结构（Phase 0 重构后）
 
@@ -235,8 +253,8 @@ re-export 一遍，因此旧的 `import jmp_dist`、命令行参数、GUI 行为
 | `pmj/data/table.py` | `DataTable`（多列、列角色、`X/Y` 坐标、规格限属性）、`Dataset` 兼容视图 |
 | `pmj/data/reader.py` | CSV 容错读取、`load_table` / `load_dataset`、`find_csvs` |
 | `pmj/stats/` | t 分布、描述统计、分位数、Assessment 判定 |
-| `pmj/stats/scipy_ref.py` | scipy 权威参考实现（开发 / 验证 + Phase 1 后端；仅 `PMJ_WITH_SCIPY=1` 时打进 exe） |
-| `pmj/stats/inference.py` | **Phase 1 可选后端门面**：scipy 可用性检测、AD/Shapiro、Fit All+AICc、Pp/Ppk/Cpm/DPMO、容差与预测区间、单样本 t / Grubbs、I-MR 控制限；不接入现有报表时不加载 scipy |
+| `pmj/stats/scipy_ref.py` | scipy 权威参考实现（开发 / 验证 + Phase 1 后端；含 scipy 构建时打进 exe，默认即是） |
+| `pmj/stats/inference.py` | **Phase 1 运行时后端门面**：scipy 可用性检测、AD/Shapiro、Fit All+AICc、Pp/Ppk/Cpm/DPMO、容差与预测区间、单样本 t / Grubbs、I-MR 控制限；默认报表已接入，scipy 只在 `render()` 阶段懒加载 |
 | `pmj/plots/registry.py` | 图型注册表 `PLOTS`、`@register`、`PlotContext` |
 | `pmj/plots/distribution.py` | 现有 3 个图型：`histogram` / `normal_quantile` / `stats_panel` |
 | `pmj/reports/layout.py` | `Report` / `Cell` / `GridSpecDef` / `render` 组合器 |
@@ -272,35 +290,38 @@ DIST_REPORT = Report(id="jmp_distribution", grid=GridSpecDef(),
                      decorations=(draw_header,), toggles={})
 ```
 
-`Report.toggles` 预留给后续按开关插入箱线图 / CDF 等可选图型。
+`Report.toggles` 已接入 4 项扩展能力（默认全开），启用时左列动态扩为
+3~4 行；classic 路径仍走原来的 2×2 布局代码，一字未改。
 
 重新打包 exe（需要 `app.ico` 与 `file_version_info.txt` 同在本目录）：
 
 ```
-python -m PyInstaller jmp_dist.spec --noconfirm
+python -m PyInstaller jmp_dist.spec --noconfirm       # 交付版（默认含 scipy）
+PMJ_WITH_SCIPY=0 python -m PyInstaller jmp_dist.spec --noconfirm
+                                                      # 经典版（40 MB，无需 scipy）
 ```
 
-spec 用 `collect_submodules("pmj")` 显式收集全部子模块（排除开发专用的
-`scipy_ref`），确保注册表里的图型模块被打进 frozen 包。默认 `excludes` 仍
-包含 `scipy`，产物仍是
-`dist/分布报表生成器.exe`（约 40 MB，单文件、窗口程序、带图标与版本信息）。
-
-Phase 1 若要把 scipy 作为运行时依赖，用
-`PMJ_WITH_SCIPY=1 python -m PyInstaller jmp_dist.spec --noconfirm` 构建试验版：
-spec 会收集 scipy 子模块并把它从 excludes 移除。该开关默认关闭。
+spec 用 `collect_submodules("pmj")` 显式收集全部子模块，确保注册表里的
+图型模块被打进 frozen 包；含 scipy 时还会收集 `scipy_ref` 与全部 scipy
+子模块，并从 `excludes` 移除 scipy。产物是
+`dist/分布报表生成器.exe`（约 76 MB，单文件、窗口程序、带图标与版本信息）。
+`PMJ_WITH_SCIPY=0` 构建的经典版在运行期自动回退到 3 图型报表。
+注意：scipy 1.18 的 `array_api_compat` 会触发 `numpy.f2py` 懒加载，
+所以 `numpy.f2py` / `numpy.tests` **只在经典版构建里排除**，含 scipy 的
+交付构建必须保留它们，否则 `from scipy import stats` 会在 frozen 环境中失败。
 
 **2026-11-27 实测**（纯净环境：清空 PYTHON/CONDA/MPL/TCL 变量，PATH 仅
 System32，新 USERPROFILE；单文件 CLI 出图计时）：
 
-| 构建 | exe 体积 | 首次启动 | 出图 PNG sha256 |
+| 构建 | exe 体积 | 首次启动 | classic 出图 PNG sha256 |
 |---|---:|---:|---|
-| 默认（40 MB 交付版） | 40.0 MB | 21.8 s | `95a7985a…` |
-| `PMJ_WITH_SCIPY=1` 试验版 | **75.5 MB** | **26.6 s** | `95a7985a…`（**完全一致**） |
+| 经典版（40 MB，Phase 0 交付） | 40.0 MB | 21.8 s | `95a7985a…` |
+| **含 scipy 版（当前交付）** | **75.7 MB**（79,423,925 字节） | **26.6 s** | `95a7985a…`（**完全一致**） |
 
-增量 **+35.5 MB / +4.8 s**，明显低于早期预估的 90~120 MB / 20~40 s。
-PYZ 中确认含 1960 个 scipy 模块条目；两版出图逐字节一致、无错误日志。
-试验版目前功能与默认版相同（新统计量尚未接入 CLI/GUI），仅用于验证
-打包可行性；正式交付仍是 `dist/分布报表生成器.exe`。
+增量约 **+35.7 MB / +4.8 s**，明显低于早期预估的 90~120 MB / 20~40 s。
+PYZ 中确认含 1960 个 scipy 模块条目。两版在 `--no-extras` 下出图逐字节一致；
+当前交付版默认出图则启用 4 项扩展报表。旧版 40 MB exe 已归档在
+`dist/_archive/`（不入 git）。
 
 **回归基准**：`tests/baseline_summary.csv` 是重构前 316 个单元的全字段汇总。
 改动统计或绘图代码后，跑一次全量批量并与它做全字段 diff。Phase 0 验收时，
@@ -314,7 +335,7 @@ PYZ 中确认含 1960 个 scipy 模块条目；两版出图逐字节一致、无
 | `pmj/stats/scipy_ref.py` | 用 scipy 独立推导权威值：t 分布、正态分位、G1/G2、QQ、Shapiro/AD、5 分布 MLE+AICc、Pp/Ppk/DPMO/Cpm、I-MR 与 c4/d2 常数 |
 | `tests/golden/verify_golden.py` | 现有实现 vs 黄金值逐字段 diff，**不需要 scipy**；支持 `--case` / `--strict`，输出 `verification_report.json` |
 | `tests/test_golden.py` | 现有核心的 pytest 回归入口 |
-| `tests/test_inference.py` | Phase 1 可选后端对 `reference_only` 目标值逐字段比对 + 区间/检验自洽测试（27 项） |
+| `tests/test_inference.py` | Phase 1 后端对 `reference_only` 目标值逐字段比对 + 区间/检验自洽测试（27 项） |
 
 形态覆盖：正态基线 / N=8 / N=3、左右偏、重尾轻尾、双峰、离群、全同值、
 近常量、低 Cpk 均值偏移、规格限在轴外、单侧与无规格限、
@@ -339,17 +360,18 @@ n<5 的这两行显示 `n/a (N<5)` —— 这是展示层规则。`verify_golden
 差异标为 `KNOWN_BOUNDARY`（已接受的口径差异），`--strict` 仍可强制升级为失败。
 
 当前结果：20 case / **5474 字段 → 19 PASS、1 已接受口径差异、0 FAIL**；
-`--check` 20 case 逐字节可复现；`pytest tests/ -q` **54 passed**（21 现有核心
-+ 27 Phase 1 后端 + 6 展示层开关）；316 个真实单元统计量与 `baseline_summary.csv` 逐字段
-0 差异（输出未变）。`tests/test_inference.py` 另把 `reference_only` 的目标值
-（AD/Shapiro、5 分布 MLE+AICc、Pp/Ppk/DPMO/Cpm、I-MR 常数、t 分布、QQ）
-全部对上，证明 `pmj/stats/inference.py` 可作为 Phase 1 实现基准。
+`--check` 20 case 逐字节可复现；`pytest tests/ -q` **58 passed**（21 现有核心
++ 27 Phase 1 后端 + 10 展示层/默认开关）；316 个真实单元统计量与
+`baseline_summary.csv` 逐字段 0 差异。`tests/test_inference.py` 另把
+`reference_only` 的目标值（AD/Shapiro、5 分布 MLE+AICc、Pp/Ppk/DPMO/Cpm、
+I-MR 常数、t 分布、QQ）全部对上，证明 `pmj/stats/inference.py` 可作为
+Phase 1 实现基准。
 
 ```
 python tests/golden/generate_golden.py --check   # 复现性自检（需 scipy）
 python tests/golden/verify_golden.py            # 回归门禁（不需 scipy）
-python tests/verify_png_baseline.py             # 26 张 PNG 逐字节回归（不需 scipy）
-python -m pytest tests/ -q                      # 全量回归（54 项）
+python tests/verify_png_baseline.py             # 双基线：默认 + classic 各 26 张 PNG（需 scipy）
+python -m pytest tests/ -q                      # 全量回归（58 项）
 ```
 
 ---

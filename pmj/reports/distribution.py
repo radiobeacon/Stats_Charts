@@ -6,7 +6,7 @@ import math
 from ..core.theme import LABELS, PALETTE as C
 from ..plots import distribution as _plots  # noqa: F401  (registers plot ids)
 from ..plots import extras as _extra_plots  # noqa: F401  (registers optional ids)
-from .extras import parse_extras
+from .extras import resolve_extras
 from .layout import Cell, GridSpecDef, Report, build_context, render
 
 
@@ -37,8 +37,8 @@ DIST_REPORT = Report(
         Cell("stats_panel", (slice(None), 1)),
     ],
     decorations=(draw_header,),
-    # Phase 1 optional features. All off by default: DIST_REPORT.cells and the
-    # 2x2 grid are unchanged, so existing PNGs stay byte-for-byte identical.
+    # Phase 1 features, enabled by default through build_figure(). The classic
+    # 2x2 cells stay untouched so `--no-extras` is still byte-identical.
     toggles={
         "boxplot": {"type": "plot", "plot": "outlier_boxplot"},
         "cdf": {"type": "plot", "plot": "empirical_cdf"},
@@ -51,9 +51,13 @@ DIST_REPORT = Report(
 def build_figure(ds, stats, size=(1920, 1080), bins: int | None = None,
                  title: str | None = None,
                  show_preview_dpi: float | None = None, fig=None,
-                 extras=()):
-    """Build the JMP-style report Figure. ``fig`` may be reused in batch mode."""
+                 extras=None):
+    """Build the JMP-style report Figure. ``fig`` may be reused in batch mode.
+
+    ``extras=None`` enables all four Phase 1 features (the shipped default).
+    Pass ``""`` / ``"none"`` for the classic 3-plot layout.
+    """
     ctx = build_context(ds, stats, size=size, bins=bins, title=title)
     return render(DIST_REPORT, ctx, fig=fig, size=size,
                   show_preview_dpi=show_preview_dpi,
-                  enabled=parse_extras(extras))
+                  enabled=resolve_extras(extras))

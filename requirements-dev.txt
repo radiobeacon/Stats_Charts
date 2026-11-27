@@ -1,7 +1,5 @@
-# Development / verification dependencies.
-# scipy is the authoritative reference used by tests/golden/generate_golden.py
-# and pmj/stats/scipy_ref.py. It is NOT bundled into the default exe yet
-# (see jmp_dist.spec, PMJ_WITH_SCIPY).
+# Development / verification dependencies (runtime set is in requirements.txt).
+# scipy now ships in requirements.txt and in the delivered exe; keep this file
+# for the test runner and the golden-reference tooling.
 -r requirements.txt
-scipy>=1.17
 pytest>=8

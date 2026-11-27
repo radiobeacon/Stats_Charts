@@ -1,5 +1,7 @@
-# Runtime dependencies only. The shipped single-file exe bundles these;
-# the application itself still runs without scipy/pandas/statsmodels.
+# Runtime dependencies. The shipped single-file exe bundles all of these.
+# scipy is required by the default extended report (box plot / CDF / AD p /
+# Pp-Ppk); `--no-extras` runs the classic 3-plot report without it.
 numpy>=2.0
 matplotlib>=3.9
 Pillow>=10
+scipy>=1.17

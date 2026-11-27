@@ -111,14 +111,25 @@ def render(report: Report, ctx: PlotContext, fig=None,
            enabled=()):
     """Assemble a figure from a Report. Passing ``fig`` reuses it (batch mode).
 
-    ``enabled`` is empty in the shipped/default path: the original drawing
-    code below runs untouched, so PNG bytes are bit-for-bit identical. Only
-    when a Phase 1 toggle is enabled do we divert to the extended layout.
+    ``enabled`` empty runs the classic 3-plot drawing code untouched. The
+    public ``build_figure`` resolves the user-facing default to all four
+    Phase 1 features; here we still guard the scipy dependency, so a build
+    without scipy (e.g. the 40 MB classic exe) degrades to the classic
+    report instead of crashing.
     """
     if enabled:
-        return _render_with_extras(report, ctx, tuple(enabled), fig=fig,
-                                   size=size,
-                                   show_preview_dpi=show_preview_dpi)
+        from ..stats import inference as inf  # lazy: keeps import chain clean
+
+        if not inf.scipy_available():
+            import sys
+            print("warning: scipy unavailable - falling back to the classic "
+                  "3-plot report (install requirements.txt, or use the "
+                  "shipped exe)", file=sys.stderr)
+            enabled = ()
+        else:
+            return _render_with_extras(report, ctx, tuple(enabled), fig=fig,
+                                       size=size,
+                                       show_preview_dpi=show_preview_dpi)
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -164,7 +175,7 @@ def _render_with_extras(report: Report, ctx: PlotContext, enabled, fig=None,
 
     Extra plots take new rows in the left column; the stats panel still spans
     all rows on the right and receives the appended statistic rows through
-    ``ctx.extra``. The default 2x2 layout is never touched.
+    ``ctx.extra``. The classic 2x2 layout is never touched by this branch.
     """
     import matplotlib
     matplotlib.use("Agg")

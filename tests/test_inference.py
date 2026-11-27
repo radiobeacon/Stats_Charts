@@ -149,7 +149,7 @@ def test_capability_names_both_sigma_estimators():
 
 
 def test_default_import_chain_does_not_load_scipy():
-    """The shipped report path must stay dependency-free."""
+    """Import stays lazy: scipy is resolved at render time, not at import."""
     code = (
         "import sys, jmp_dist; "
         "print('scipy' in sys.modules, "

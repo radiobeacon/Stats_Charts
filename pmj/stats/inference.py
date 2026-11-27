@@ -1,16 +1,17 @@
-"""Phase 1 optional scipy backend for extended statistics.
+"""Phase 1 scipy backend for extended statistics.
 
-Design boundary (roadmap D2 / §11)
-----------------------------------
-The default shipped exe stays dependency-free: nothing in the existing
-histogram / QQ / stats-panel path imports this module, and ``scipy_ref`` is
-excluded from ``collect_submodules("pmj")`` unless ``PMJ_WITH_SCIPY=1``.
+Design boundary (roadmap D2 / §11, updated 2026-11-27)
+-----------------------------------------------------
+The delivered exe bundles scipy and enables the four Phase 1 report features
+by default. ``PMJ_WITH_SCIPY=0`` still builds a dependency-free classic
+variant: ``render()`` checks ``scipy_available()`` and falls back to the
+3-plot report, so that build never calls this module's computations.
 
 ``pmj.stats.inference`` is the *facade* Phase 1 features call. It is safe to
 import on a bare numpy machine (scipy is resolved lazily, by name, via
 ``importlib``), and ``scipy_available()`` tells a caller whether the extended
-feature set can be used. On a build without scipy, any computation raises a
-clear ``RuntimeError`` instead of an ImportError from deep inside the stack.
+feature set can be used. Without scipy, any direct computation raises a clear
+``RuntimeError`` instead of an ImportError from deep inside the stack.
 
 The authoritative derivations live in :mod:`pmj.stats.scipy_ref`; the numbers
 here are validated field-by-field against ``tests/golden/expected/*.json``
@@ -35,8 +36,9 @@ import math
 import numpy as np
 
 SCIPY_HINT = (
-    "Extended statistics need scipy. Install requirements-dev.txt for a "
-    "source checkout, or use an exe built with PMJ_WITH_SCIPY=1."
+    "Extended statistics need scipy. Run `pip install -r requirements.txt` "
+    "for a source checkout, or use --no-extras / the classic exe to fall "
+    "back to the 3-plot report."
 )
 
 
@@ -61,7 +63,7 @@ def _ref():
     """Resolve pmj.stats.scipy_ref by name.
 
     The string form matters: PyInstaller's static analysis must NOT see an
-    import of scipy_ref, otherwise the default (scipy-free) build would fail
+    import of scipy_ref, otherwise the classic (scipy-free) build would fail
     at startup because that module is deliberately filtered out.
     """
     require_scipy()

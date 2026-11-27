@@ -170,7 +170,8 @@
 > 21.8 s**；`PMJ_WITH_SCIPY=1` 试验版 **75.5 MB / 26.6 s**，增量仅
 > **+35.5 MB / +4.8 s**，两版 PNG 的 sha256 逐字节一致、无错误日志。
 > 上表 90~120 MB / 20~40 s 的估算偏保守，方案 B 的实际代价可接受。
-> 默认构建的 PYZ 中 scipy 条目为 **0**，正式交付仍不含 scipy。
+> 当时默认构建的 PYZ 中 scipy 条目为 **0**、交付暂不含 scipy；该状态已在
+> §11「默认开启 + 含 scipy 交付」一节被推翻，当前交付已内置 scipy。
 
 > 立场很明确：**质量场景里，统计正确性 > 体积**。t 分布手写是特例，不应推广到 AD 统计量、Weibull 参数化和 Nelson 判异准则。
 >
@@ -351,15 +352,16 @@ render(DIST_REPORT, table, out_path, size=(1920, 1080))
    的这两行显示 `n/a (N<5)`。`verify_golden.py` 把该差异标为**已接受的**
    `KNOWN_BOUNDARY`，`--strict` 仍可升级为失败。
 2. **scipy 运行时打包**：D2 方案 B 可行，实测 40.0 MB / 21.8 s →
-   75.5 MB / 26.6 s，出图 PNG 逐字节一致；默认交付仍零 scipy。
+   75.5 MB / 26.6 s，出图 PNG 逐字节一致；当时默认交付仍零 scipy（现已切换，见 §11）。
 
 **Phase 1 统计层已开工**：`pmj/stats/inference.py` 作为可选运行时门面，把
 `reference_only` 的目标值（AD/Shapiro、5 分布 MLE+AICc、Pp/Ppk/Cpm/DPMO、
 I-MR 与 c4/d2 常数）全部对齐，并新增均值/标准差 CI、预测区间、正态容差
 区间（Howe 近似）、非参数容差区间、单样本 t、迭代 Grubbs，以及能力报告里
 组内 σ 与整体 σ 的分离。`tests/test_inference.py` 27 项通过；全量
-`pytest tests/ -q` **54 passed**。默认 exe 的 import 链不加载
-`inference` / `scipy_ref` / `scipy`（有 subprocess 断言守护）。
+`pytest tests/ -q` **58 passed**（当前值）。`import jmp_dist` 的 import 链
+始终不加载 `inference` / `scipy_ref` / `scipy`（有 subprocess 断言守护），
+scipy 只在 `render()` 阶段按需解析。
 
 下面 §8 原计划中「用 JMP / Minitab 跑出基准结果」仍是**待办**。
 
@@ -405,7 +407,7 @@ I-MR 与 c4/d2 常数）全部对齐，并新增均值/标准差 CI、预测区�
 | M3 | 关系/回归/多元（可选） | 图型 → 40 |
 | M4 | DOE/可靠性 | **默认不启动** |
 
-**已确认（2026-11-27）**：首期范围 **Phase 0 + 1 + 2**；D2 定为 **引入 scipy（方案 B）**。已完成：黄金对照数据集、含 scipy exe 实测（75.5 MB / 26.6 s，代价可接受）、n<5 的 G1/G2 口径决策、Phase 1 统计层可选后端。运行时正式切换到含 scipy 的交付 exe，留到 Phase 1 图型/报表接入时一并做。
+**已确认（2026-11-27）**：首期范围 **Phase 0 + 1 + 2**；D2 定为 **引入 scipy（方案 B）**。已完成：黄金对照数据集、含 scipy exe 实测（75.5 MB / 26.6 s，代价可接受）、n<5 的 G1/G2 口径决策、Phase 1 统计层可选后端。运行时正式切换到含 scipy 的交付 exe 已随 Phase 1 图型/报表接入一并完成（见 §11）。
 
 ---
 
@@ -416,7 +418,7 @@ I-MR 与 c4/d2 常数）全部对齐，并新增均值/标准差 CI、预测区�
 | **Phase 0** | **已完成 2026-11-27** | 见下 |
 | **Phase 1 准备** | **已完成 2026-11-27** | 引入 scipy + 黄金对照数据集 + 含 scipy exe 实测 + 口径决策，见下 |
 | **Phase 1 统计层** | **已完成 2026-11-27** | `inference.py` 可选后端 + `reference_only` 目标值对齐，见下 |
-| Phase 1 图型 / 报表 | **切片完成 2026-11-27** | 4 项可选能力，默认关闭、零回归；完整复刻仍待续 |
+| Phase 1 图型 / 报表 | **默认开启 2026-11-27** | 4 项能力默认全开 + 含 scipy 交付 exe（76 MB）；概率图 / Fit All / 容差区间仍待续 |
 | Phase 2 | 待开始 | 量产看板与 SPC |
 | Phase 3 | 按需 | — |
 | Phase 4 | 默认不启动 | — |
@@ -449,9 +451,10 @@ I-MR 与 c4/d2 常数）全部对齐，并新增均值/标准差 CI、预测区�
   （Python 3.14 原生 wheel）、pytest 9.2.0。
 - `pmj/stats/scipy_ref.py`：scipy 权威参考实现，lazy import、不被运行时
   import，是 Phase 1 委托 scipy 的落点。
-- `jmp_dist.spec`：新增 `PMJ_WITH_SCIPY=1` 可选开关（默认关闭，仍 40 MB
+- `jmp_dist.spec`：新增 `PMJ_WITH_SCIPY=1` 可选开关（当时默认关闭，仍 40 MB
   单文件 exe）；`collect_submodules("pmj")` 过滤 `scipy_ref`；默认
-  excludes 仍含 scipy。**尚未实际打包含 scipy 的 exe**。
+  excludes 仍含 scipy。**当时尚未实际打包含 scipy 的 exe**（后续实测、打包坑
+  与默认切换见 §11）。
 - `tests/golden/`：20 case（17 合成 + 3 真实快照）、`expected/*.json`、
   `manifest.json`、`generate_golden.py` / `verify_golden.py`、
   `verification_report.json`；`tests/test_golden.py` 为 pytest 入口。
@@ -478,8 +481,8 @@ I-MR 与 c4/d2 常数）全部对齐，并新增均值/标准差 CI、预测区�
   运行时一致。重生成后 **20 个 expected 文件逐字节不变**。
 - `tests/test_inference.py`：20 case 的 `reference_only` 目标值逐字段比对
   + 7 项区间/检验自洽测试 = **27 passed**；全量 `pytest tests/ -q`
-  **54 passed**（含后续新增的 6 项展示层测试）。另有 subprocess 断言守护「`import jmp_dist` 不加载
-  `scipy` / `inference` / `scipy_ref`」。
+  **58 passed**（含后续新增的 10 项展示层/默认开关测试）。另有 subprocess
+  断言守护「`import jmp_dist` 不加载 `scipy` / `inference` / `scipy_ref`」。
 - `tests/golden/`：manifest 新增 `decisions`（G1/G2 口径、scipy 打包实测）；
   `verify_golden.py` 的 `KNOWN_BOUNDARY` 改述为**已接受的口径差异**并引用
   决策，`--strict` 仍可升级为失败。
@@ -487,20 +490,19 @@ I-MR 与 c4/d2 常数）全部对齐，并新增均值/标准差 CI、预测区�
   的功能与输出完全不变；默认重建版 PYZ 中 scipy 条目 **0**、体积 40.0 MB、
   普通环境出图 sha256 与基线一致。展示层接入见下一节。
 
-> D2 已定。展示层切片（4 项可选、默认关闭）已完成，见下节。
-> **Phase 1 剩余工作**：① 把剩余统计量接入报表（概率图、Fit All、容差区间），
-> 并在确认后将可选开关改为默认开启、正式切换到含 scipy 的交付 exe ——
-> 这一步**会改变 PNG 排版**；② 拿到真实 JMP / Minitab 输出后填
+> D2 已定。展示层切片 → 默认开启 → 含 scipy 交付已全部完成，见下两节。
+> **Phase 1 剩余工作**：① 把剩余统计量接入报表（概率图、Fit All、容差区间）
+> —— 仍会改变 PNG 排版，需再确认；② 拿到真实 JMP / Minitab 输出后填
 > `jmp_reference` / `minitab_reference`；③ 决定 Howe 近似容差因子是否
-> 升级为精确 Odeh/Howe 算法。
+> 升级为精确 Odeh/Howe 算法；④ Phase 2 的 Wafer Map 看板与 SPC。
 
-### Phase 1 展示层切片完成情况（2026-11-27）
+### 展示层切片（第一阶段，默认关闭，2026-11-27）
 
-按「最小可见切片」落地，**默认关闭、零回归**：
+按「最小可见切片」落地，当时**默认关闭、零回归**：
 
 - `Report.toggles` 接入 4 项：`boxplot`（离群值箱线图，Tukey 1.5 IQR）、
   `cdf`（经验 CDF + 正态拟合）、`ad_p`（AD A² 与 p 值）、`ppk`（Pp/Ppk）。
-  CLI 新增 `--extras boxplot,cdf,ad_p,ppk,all`，GUI 暂不暴露开关。
+  CLI 新增 `--extras`，GUI 当时不暴露开关。
 - 实现边界：`render()` 在 `enabled` 为空时走原绘图代码、一字未改；启用时才
   divert 到 `_render_with_extras()`，动态把左列扩为 3~4 行，右列 `stats_panel`
   通过 `ctx.extra["extra_rows"]` 追加 `Extended Statistics` 区块。
@@ -509,9 +511,41 @@ I-MR 与 c4/d2 常数）全部对齐，并新增均值/标准差 CI、预测区�
 - 回归：新增 `tests/verify_png_baseline.py`（26 张 PNG 的 sha256 基线：
   20 黄金 case + 6 参数变体）与 `tests/test_extras.py`（6 项）；20 个 case
   全开关批量出图 **20/20** 通过；默认路径 **26/26 逐字节一致**；
-  `pytest tests/ -q` **54 passed**；`verify_golden.py` 仍为 19 PASS /
+  `pytest tests/ -q` **54 passed**；`verify_golden.py` 19 PASS /
   1 已接受差异 / 0 FAIL。
-- **仍未做**：默认开启、正式切到含 scipy 的交付 exe、真实 JMP/Minitab 对标值、
+
+### 默认开启 + 含 scipy 交付（第二阶段，2026-11-27）
+
+用户确认后把 4 项扩展能力改为**交付默认**，并正式切到含 scipy 的 exe：
+
+- `resolve_extras(None)` → 全部 4 项；`build_figure` / `process_one` 的
+  `extras` 默认值改为 `None`；CLI `--extras` 默认 `None` 并新增
+  `--no-extras`（与 `--extras none/off/classic` 等价）。两参数同时给出返回 rc=2。
+- GUI 新增默认勾选的「扩展报表」复选框并持久化到 `jmp_dist_config.json`；
+  预览与批量导出都走同一开关。无 scipy 时自动取消勾选并回退经典报表。
+- `render()` 增加 `scipy_available()` 预检：缺 scipy 时整体回退 classic
+  并打印 stderr 提示，因此 `PMJ_WITH_SCIPY=0` 的 40 MB 经典构建仍可正常运行。
+- scipy 从开发依赖升为**运行时依赖**（`requirements.txt`）；
+  `jmp_dist.spec` 改为默认 `WITH_SCIPY=True`（`PMJ_WITH_SCIPY=0` 才精简）；
+  版本资源升 `1.1.0.0`。旧 40 MB exe 归档于 `dist/_archive/`（不入 git）。
+- **双基线**：`verify_png_baseline.py` 同时维护 `png_baseline.json`（默认，
+  26 张全部变化）与 `png_baseline_classic.json`（与 Phase 1 之前逐字节一致）；
+  缺 scipy 时脚本直接报错，避免静默降级污染基线。
+- 验证：`pytest tests/ -q` **58 passed**；双基线各 **26/26** 一致；
+  20 case 默认 / classic 双模式出图 **20/20**；`verify_golden.py`
+  19 PASS / 1 已接受差异 / 0 FAIL；`import jmp_dist` 仍不加载 scipy。
+  交付 exe 实机 4 条路径（默认 / `--no-extras` / 子集 / 非法参数）均通过，
+  默认与 classic 的 PNG 分别与两套源码基线逐字节一致、无错误日志。
+- **打包坑（重要）**：scipy 1.18 的 `scipy._external.array_api_compat` 在
+  `from scipy import stats` 时会 `clone_module("numpy")`，遍历 `dir(numpy)`
+  触发 `numpy.f2py` 懒加载。spec 原先固定排除 `numpy.f2py` / `numpy.tests`，
+  首次含 scipy 的交付版因此默认出图报 `ModuleNotFoundError: numpy.f2py`
+  （早期试验版没暴露，是因为当时默认路径根本不调用 scipy）。现改为仅
+  `PMJ_WITH_SCIPY=0` 时排除，并显式加 `numpy.f2py` hiddenimport。
+- 代价：单张出图（非复用 figure）1.304 s → **1.875 s（+44%）**；exe
+  40.0 MB → **75.7 MB**（79,423,925 字节），首次启动 21.8 s → **26.6 s**
+  （早期实测值；最终交付版因保留 numpy.f2py 略大 25 KB）。
+- **仍未做**：概率图 / Fit All / 容差区间接入、真实 JMP/Minitab 对标值、
   Phase 2 的 Wafer Map 看板与 SPC。
 
 ---

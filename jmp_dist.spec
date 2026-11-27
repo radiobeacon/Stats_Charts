@@ -7,16 +7,16 @@ from PyInstaller.utils.hooks import collect_submodules
 
 block_cipher = None
 
-# scipy is currently a development/verification dependency (tests/golden).
-# It is NOT bundled by default: the delivered exe stays ~40 MB and the
-# report numbers still come from the dependency-free pmj/stats/* core.
-# Set PMJ_WITH_SCIPY=1 to build a scipy-enabled variant for Phase 1 trials.
-WITH_SCIPY = os.environ.get("PMJ_WITH_SCIPY") == "1"
+# Delivered build bundles scipy: the four Phase 1 report features (outlier box
+# plot, empirical CDF, AD p-value, Pp/Ppk) are ON by default and need it.
+# Set PMJ_WITH_SCIPY=0 to build the dependency-free 40 MB classic variant for
+# regression work; it automatically falls back to the 3-plot report at runtime.
+WITH_SCIPY = os.environ.get("PMJ_WITH_SCIPY", "1") != "0"
 
 # The plot registry is filled by importing pmj.plots.distribution at runtime,
 # so explicitly collect every pmj submodule for the frozen build.
-# scipy_ref is a development-only reference module: keep it out of the frozen
-# package unless the scipy-enabled build was requested.
+# scipy_ref is resolved by name via importlib at runtime, so it must be listed
+# as a hidden import whenever scipy is bundled.
 pmj_hidden = [m for m in collect_submodules("pmj")
               if WITH_SCIPY or not m.endswith("scipy_ref")]
 scipy_hidden = collect_submodules("scipy") if WITH_SCIPY else []
@@ -24,11 +24,16 @@ scipy_hidden = collect_submodules("scipy") if WITH_SCIPY else []
 _excludes = [
     "PyQt5", "PyQt6", "PySide2", "PySide6", "wx",
     "IPython", "jupyter", "notebook", "pandas",
-    "matplotlib.tests", "numpy.tests", "numpy.f2py",
+    "matplotlib.tests",
     "pytest", "setuptools", "pip",
 ]
 if not WITH_SCIPY:
-    _excludes.append("scipy")
+    # Only the classic build can drop these. scipy >= 1.18 imports
+    # scipy._external.array_api_compat, whose clone_module("numpy") walks
+    # dir(numpy) and triggers the lazy imports numpy.f2py / numpy.tests.
+    # Excluding them makes `from scipy import stats` fail in the frozen
+    # bundle with ModuleNotFoundError: numpy.f2py.
+    _excludes.extend(["numpy.f2py", "numpy.tests", "scipy"])
 
 a = Analysis(
     ["jmp_dist.py"],
@@ -40,7 +45,7 @@ a = Analysis(
         "matplotlib.backends.backend_agg",
         "matplotlib.backends._backend_tk",
         "PIL._tkinter_finder",
-    ] + pmj_hidden + scipy_hidden,
+    ] + pmj_hidden + scipy_hidden + (["numpy.f2py"] if WITH_SCIPY else []),
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
