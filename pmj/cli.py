@@ -11,6 +11,7 @@ from .core.theme import setup_fonts as _setup_fonts
 from .data.reader import find_csvs
 from .gui import run_gui
 from .output import process_one, write_summary
+from .reports.extras import parse_extras
 
 
 def main(argv=None) -> int:
@@ -25,9 +26,15 @@ def main(argv=None) -> int:
     ap.add_argument("--size", default="1/4K", help="1/4K | 4K | 1920x1080 ...")
     ap.add_argument("--batch", action="store_true", help="输入为目录时批量处理")
     ap.add_argument("--title", default=None, help="自定义标题")
+    ap.add_argument("--extras", default="", help="可选报表项，逗号分隔：boxplot,cdf,ad_p,ppk,all（默认全部关闭；仅 CLI 生效）")
     # 允许把 CSV / 文件夹直接拖到 exe 图标上启动（位置参数，可多个）
     ap.add_argument("paths", nargs="*", help="拖放的文件或目录（等同 GUI 载入）")
     args = ap.parse_args(argv)
+    try:
+        extras = parse_extras(args.extras)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
 
     if not args.input:
         dropped = [p for p in (args.paths or []) if os.path.exists(p)]
@@ -61,7 +68,8 @@ def main(argv=None) -> int:
             try:
                 out, st = process_one(f, os.path.join(outdir, f"{name}_dist.png"),
                                       size=size, column=args.column, lsl=args.lsl,
-                                      usl=args.usl, bins=args.bins, fig=shared)
+                                      usl=args.usl, bins=args.bins, fig=shared,
+                                      extras=extras)
                 rows.append((name, st))
                 print(f"[{i}/{len(files)}] {name}  N={st.n}  Mean={st.mean:.4f}  "
                       f"SD={st.sd:.4f}  Cpk={st.cpk:.3f}")
@@ -78,7 +86,7 @@ def main(argv=None) -> int:
             out = os.path.join(out, os.path.splitext(os.path.basename(files[0]))[0] + "_dist.png")
         out, st = process_one(files[0], out, size=size, column=args.column,
                               lsl=args.lsl, usl=args.usl, bins=args.bins,
-                              title=args.title)
+                              title=args.title, extras=extras)
         print(f"N={st.n}  Mean={st.mean:.4f}  SD={st.sd:.4f}  Min={st.min:.3f}  "
               f"Max={st.max:.3f}  Cpk={st.cpk:.3f}  R2={st.r2_normal:.5f}")
         print(f"out -> {out}  ({size[0]}x{size[1]})")

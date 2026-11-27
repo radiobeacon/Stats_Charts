@@ -77,6 +77,7 @@ VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个字体文�
 | `--size` | `1/4K`(1920×1080，默认) / `4K`(3840×2160) / `1920x1080` 等 |
 | `--batch` | 输入为目录时批量处理 |
 | `--title` | 自定义图表标题 |
+| `--extras` | 可选报表项，逗号分隔：`boxplot,cdf,ad_p,ppk,all`（默认全部关闭，详见第四节末） |
 
 退出码：`0` 成功，`2` 输入路径不存在或没有找到 CSV。
 命令行模式下出错只返回退出码，不弹窗，不会卡住批处理脚本。
@@ -102,6 +103,32 @@ VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个字体文�
 
 批量输出的 `summary.csv`（UTF-8 BOM，Excel 直接打开）含每个 UNIT 的全部
 统计量与 Cpk，排序一下就能找出最差的单元。
+
+### 可选报表项（Phase 1 切片，默认关闭）
+
+`--extras` 按需开启 4 项，**默认全部关闭**，所以现有报表与 PNG 逐字节不变：
+
+| 开关 | 新增内容 |
+|---|---|
+| `boxplot` | 离群值箱线图（Tukey 1.5×IQR，标题标出离群点数量） |
+| `cdf` | 经验 CDF 阶梯线 + 正态拟合 CDF + 规格线 |
+| `ad_p` | `Extended Statistics` 两行：Anderson-Darling A² 与 AD p 值 |
+| `ppk` | `Extended Statistics` 两行：Pp / Ppk（整体 σ 口径） |
+
+```
+python jmp_dist.py -i X1_Y1.csv -o out.png --lsl 40 --usl 65 --extras all
+python jmp_dist.py -i X1_Y1.csv -o out.png --lsl 40 --usl 65 --extras boxplot,ppk
+```
+
+- **需要 scipy**：这几项通过 `pmj/stats/inference.py` 懒加载，源码环境需装
+  `requirements-dev.txt`。当前交付的 `dist/分布报表生成器.exe`（40 MB，不含
+  scipy）是改版前构建的，**没有该参数**；等正式切到含 scipy 的构建后开放。
+- **AD p 值口径**：scipy 表插值 p 值（上限 0.15），**不等于** JMP/Minitab 的
+  Stephens 解析 p 值；以 A² 统计量为权威，详见 `tests/golden/manifest.json`。
+- **Pp/Ppk 口径**：整体 σ，与报表现有 Cp/Cpk 的 σ 定义不同，不要直接比较数值。
+- 开启后左列从 2 行变为 3~4 行，右侧表格追加 `Extended Statistics` 区块；
+  默认关闭时 `python tests/verify_png_baseline.py` 的 26 张 PNG sha256 全部一致。
+  开启效果见示例图 `out/normal_n156_extras.png`。
 
 ---
 
@@ -312,8 +339,8 @@ n<5 的这两行显示 `n/a (N<5)` —— 这是展示层规则。`verify_golden
 差异标为 `KNOWN_BOUNDARY`（已接受的口径差异），`--strict` 仍可强制升级为失败。
 
 当前结果：20 case / **5474 字段 → 19 PASS、1 已接受口径差异、0 FAIL**；
-`--check` 20 case 逐字节可复现；`pytest tests/ -q` **48 passed**（21 现有核心
-+ 27 Phase 1 后端）；316 个真实单元统计量与 `baseline_summary.csv` 逐字段
+`--check` 20 case 逐字节可复现；`pytest tests/ -q` **54 passed**（21 现有核心
++ 27 Phase 1 后端 + 6 展示层开关）；316 个真实单元统计量与 `baseline_summary.csv` 逐字段
 0 差异（输出未变）。`tests/test_inference.py` 另把 `reference_only` 的目标值
 （AD/Shapiro、5 分布 MLE+AICc、Pp/Ppk/DPMO/Cpm、I-MR 常数、t 分布、QQ）
 全部对上，证明 `pmj/stats/inference.py` 可作为 Phase 1 实现基准。
@@ -321,7 +348,8 @@ n<5 的这两行显示 `n/a (N<5)` —— 这是展示层规则。`verify_golden
 ```
 python tests/golden/generate_golden.py --check   # 复现性自检（需 scipy）
 python tests/golden/verify_golden.py            # 回归门禁（不需 scipy）
-python -m pytest tests/ -q                      # 全量回归（48 项）
+python tests/verify_png_baseline.py             # 26 张 PNG 逐字节回归（不需 scipy）
+python -m pytest tests/ -q                      # 全量回归（54 项）
 ```
 
 ---

@@ -358,7 +358,7 @@ render(DIST_REPORT, table, out_path, size=(1920, 1080))
 I-MR 与 c4/d2 常数）全部对齐，并新增均值/标准差 CI、预测区间、正态容差
 区间（Howe 近似）、非参数容差区间、单样本 t、迭代 Grubbs，以及能力报告里
 组内 σ 与整体 σ 的分离。`tests/test_inference.py` 27 项通过；全量
-`pytest tests/ -q` **48 passed**。默认 exe 的 import 链不加载
+`pytest tests/ -q` **54 passed**。默认 exe 的 import 链不加载
 `inference` / `scipy_ref` / `scipy`（有 subprocess 断言守护）。
 
 下面 §8 原计划中「用 JMP / Minitab 跑出基准结果」仍是**待办**。
@@ -416,7 +416,7 @@ I-MR 与 c4/d2 常数）全部对齐，并新增均值/标准差 CI、预测区�
 | **Phase 0** | **已完成 2026-11-27** | 见下 |
 | **Phase 1 准备** | **已完成 2026-11-27** | 引入 scipy + 黄金对照数据集 + 含 scipy exe 实测 + 口径决策，见下 |
 | **Phase 1 统计层** | **已完成 2026-11-27** | `inference.py` 可选后端 + `reference_only` 目标值对齐，见下 |
-| Phase 1 图型 / 报表 | 待开始 | Distribution 完整复刻的展示层部分（会改变 PNG 排版） |
+| Phase 1 图型 / 报表 | **切片完成 2026-11-27** | 4 项可选能力，默认关闭、零回归；完整复刻仍待续 |
 | Phase 2 | 待开始 | 量产看板与 SPC |
 | Phase 3 | 按需 | — |
 | Phase 4 | 默认不启动 | — |
@@ -478,22 +478,41 @@ I-MR 与 c4/d2 常数）全部对齐，并新增均值/标准差 CI、预测区�
   运行时一致。重生成后 **20 个 expected 文件逐字节不变**。
 - `tests/test_inference.py`：20 case 的 `reference_only` 目标值逐字段比对
   + 7 项区间/检验自洽测试 = **27 passed**；全量 `pytest tests/ -q`
-  **48 passed**。另有 subprocess 断言守护「`import jmp_dist` 不加载
+  **54 passed**（含后续新增的 6 项展示层测试）。另有 subprocess 断言守护「`import jmp_dist` 不加载
   `scipy` / `inference` / `scipy_ref`」。
 - `tests/golden/`：manifest 新增 `decisions`（G1/G2 口径、scipy 打包实测）；
   `verify_golden.py` 的 `KNOWN_BOUNDARY` 改述为**已接受的口径差异**并引用
   决策，`--strict` 仍可升级为失败。
-- **边界**：新统计量尚未接入 CLI / GUI / 报表，默认交付 exe 的功能与输出
-  完全不变；默认重建版 PYZ 中 scipy 条目 **0**、体积 40.0 MB、普通环境
-  出图 sha256 与基线一致。
+- **边界（本阶段）**：新统计量当时尚未接入 CLI / GUI / 报表，默认交付 exe
+  的功能与输出完全不变；默认重建版 PYZ 中 scipy 条目 **0**、体积 40.0 MB、
+  普通环境出图 sha256 与基线一致。展示层接入见下一节。
 
-> D2 已定，实测与口径决策均已完成。Phase 1 剩余工作：
-> ① 把 `inference` 的结果接入 `DIST_REPORT` 的新图型与 Assessment 行
-> （离群值箱线图、经验 CDF、概率图、Fit All、AD p 值、Pp/Ppk、容差区间），
-> 并正式切换到含 scipy 的交付 exe —— 这一步**会改变 PNG 排版**，需确认后
-> 再动；② 拿到真实 JMP / Minitab 输出后填 `jmp_reference` /
-> `minitab_reference`；③ 决定 Howe 近似容差因子是否升级为精确
-> Odeh/Howe 算法。
+> D2 已定。展示层切片（4 项可选、默认关闭）已完成，见下节。
+> **Phase 1 剩余工作**：① 把剩余统计量接入报表（概率图、Fit All、容差区间），
+> 并在确认后将可选开关改为默认开启、正式切换到含 scipy 的交付 exe ——
+> 这一步**会改变 PNG 排版**；② 拿到真实 JMP / Minitab 输出后填
+> `jmp_reference` / `minitab_reference`；③ 决定 Howe 近似容差因子是否
+> 升级为精确 Odeh/Howe 算法。
+
+### Phase 1 展示层切片完成情况（2026-11-27）
+
+按「最小可见切片」落地，**默认关闭、零回归**：
+
+- `Report.toggles` 接入 4 项：`boxplot`（离群值箱线图，Tukey 1.5 IQR）、
+  `cdf`（经验 CDF + 正态拟合）、`ad_p`（AD A² 与 p 值）、`ppk`（Pp/Ppk）。
+  CLI 新增 `--extras boxplot,cdf,ad_p,ppk,all`，GUI 暂不暴露开关。
+- 实现边界：`render()` 在 `enabled` 为空时走原绘图代码、一字未改；启用时才
+  divert 到 `_render_with_extras()`，动态把左列扩为 3~4 行，右列 `stats_panel`
+  通过 `ctx.extra["extra_rows"]` 追加 `Extended Statistics` 区块。
+  `pmj/plots/extras.py` 与 `pmj/reports/extras.py` 顶层都不 import scipy，
+  `inference` 只在启用时懒加载，subprocess 断言继续守护默认 import 链。
+- 回归：新增 `tests/verify_png_baseline.py`（26 张 PNG 的 sha256 基线：
+  20 黄金 case + 6 参数变体）与 `tests/test_extras.py`（6 项）；20 个 case
+  全开关批量出图 **20/20** 通过；默认路径 **26/26 逐字节一致**；
+  `pytest tests/ -q` **54 passed**；`verify_golden.py` 仍为 19 PASS /
+  1 已接受差异 / 0 FAIL。
+- **仍未做**：默认开启、正式切到含 scipy 的交付 exe、真实 JMP/Minitab 对标值、
+  Phase 2 的 Wafer Map 看板与 SPC。
 
 ---
 

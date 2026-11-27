@@ -64,6 +64,19 @@ LABELS = {
         "Cp": "Cp",
         "Cpk": "Cpk",
     },
+    # Phase 1 optional rows / plots (all figure text stays English)
+    "extended": "Extended Statistics",
+    "rows_ext": {
+        "AD_A2": "Anderson-Darling A²",
+        "AD_p": "AD p-value (table)",
+        "Pp": "Pp (overall)",
+        "Ppk": "Ppk (overall)",
+    },
+    "boxplot_title": "Outlier Box Plot (1.5 IQR)",
+    "cdf_title": "Empirical CDF",
+    "cdf_y": "Cumulative Probability",
+    "empirical": "Empirical",
+    "normal_fit": "Normal Fit",
     # assessment row labels
     "verdict": {
         "Cpk": "Cpk Rating",

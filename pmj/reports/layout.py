@@ -107,8 +107,18 @@ def build_context(ds: Dataset, stats: Stats, size=(1920, 1080),
 
 def render(report: Report, ctx: PlotContext, fig=None,
            size: tuple[int, int] | None = None,
-           show_preview_dpi: float | None = None):
-    """Assemble a figure from a Report. Passing ``fig`` reuses it (batch mode)."""
+           show_preview_dpi: float | None = None,
+           enabled=()):
+    """Assemble a figure from a Report. Passing ``fig`` reuses it (batch mode).
+
+    ``enabled`` is empty in the shipped/default path: the original drawing
+    code below runs untouched, so PNG bytes are bit-for-bit identical. Only
+    when a Phase 1 toggle is enabled do we divert to the extended layout.
+    """
+    if enabled:
+        return _render_with_extras(report, ctx, tuple(enabled), fig=fig,
+                                   size=size,
+                                   show_preview_dpi=show_preview_dpi)
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -142,6 +152,64 @@ def render(report: Report, ctx: PlotContext, fig=None,
 
     for deco in report.decorations:
         deco(fig, ctx)
+
+    if show_preview_dpi:
+        fig.set_dpi(show_preview_dpi)
+    return fig
+
+
+def _render_with_extras(report: Report, ctx: PlotContext, enabled, fig=None,
+                        size=None, show_preview_dpi=None):
+    """Extended layout used only when optional Phase 1 features are enabled.
+
+    Extra plots take new rows in the left column; the stats panel still spans
+    all rows on the right and receives the appended statistic rows through
+    ``ctx.extra``. The default 2x2 layout is never touched.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.gridspec import GridSpec
+
+    from .extras import compute_extra_rows, resolve_toggles
+
+    setup_fonts()
+    plot_ids, row_features = resolve_toggles(report, enabled)
+    extra_rows = compute_extra_rows(row_features, ctx)
+    local = PlotContext(**{**ctx.__dict__,
+                           "extra": {**ctx.extra,
+                                     "extra_rows": tuple(extra_rows)}})
+
+    n_extra = len(plot_ids)
+    g = GridSpecDef(rows=2 + n_extra, cols=2,
+                    height_ratios=(1.0, 1.0) + (0.82,) * n_extra,
+                    top=0.865, bottom=0.075, hspace=0.58)
+    cells = [Cell("histogram", (0, 0)), Cell("normal_quantile", (1, 0))]
+    cells.extend(Cell(pid, (2 + i, 0)) for i, pid in enumerate(plot_ids))
+    cells.append(Cell("stats_panel", (slice(None), 1)))
+
+    size = size or local.size
+    w_px, h_px = size
+    if fig is None:
+        fig = plt.figure(figsize=(w_px / BASE_DPI, h_px / BASE_DPI), dpi=BASE_DPI)
+    else:
+        fig.clear()
+        fig.set_size_inches(w_px / BASE_DPI, h_px / BASE_DPI)
+        fig.set_dpi(BASE_DPI)
+    fig.patch.set_facecolor("white")
+
+    gs = GridSpec(g.rows, g.cols, figure=fig,
+                  width_ratios=list(g.width_ratios),
+                  height_ratios=list(g.height_ratios),
+                  left=g.left, right=g.right, top=g.top, bottom=g.bottom,
+                  wspace=g.wspace, hspace=g.hspace)
+    for cell in cells:
+        spec = get_plot(cell.plot)
+        ax = fig.add_subplot(gs[cell.pos])
+        spec.fn(ax, local)
+
+    for deco in report.decorations:
+        deco(fig, local)
 
     if show_preview_dpi:
         fig.set_dpi(show_preview_dpi)

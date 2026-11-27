@@ -68,8 +68,12 @@ def assessment_lines(stats: Stats, q: np.ndarray, sv: np.ndarray) -> list[Row]:
 
 
 def build_report_lines(v: np.ndarray, stats: Stats, q: np.ndarray,
-                       sv: np.ndarray) -> list[Row]:
+                       sv: np.ndarray,
+                       extra_rows: tuple[Row, ...] = ()) -> list[Row]:
+    """Assemble the stats panel. ``extra_rows`` is empty by default, so the
+    shipped report keeps exactly its original row count and spacing."""
     lines = quantile_lines(v)
     lines.extend(summary_lines(stats))
     lines.extend(assessment_lines(stats, q, sv))
+    lines.extend(extra_rows)
     return lines

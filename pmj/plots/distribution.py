@@ -134,7 +134,8 @@ def normal_quantile(ax, ctx) -> PlotResult:
 def stats_panel(ax, ctx) -> PlotResult:
     """Quantiles + Summary Statistics + Assessment in one off-axis panel."""
     ax.axis("off")
-    lines = build_report_lines(ctx.values, ctx.stats, ctx.q, ctx.sv)
+    lines = build_report_lines(ctx.values, ctx.stats, ctx.q, ctx.sv,
+                               ctx.extra.get("extra_rows", ()))
     total = len(lines)
     top, bottom = 0.985, 0.012
     step = (top - bottom) / max(total, 1)

@@ -56,11 +56,12 @@ def write_summary(outdir: str, rows: list[tuple[str, "Stats"]]) -> str:
 
 def process_one(csv_path: str, out_path: str, size=(1920, 1080), column=None,
                 lsl=None, usl=None, bins=None, title=None, dpi=BASE_DPI,
-                fig=None) -> tuple[str, Stats]:
+                fig=None, extras=()) -> tuple[str, Stats]:
     ds = load_dataset(csv_path, column)
     st = compute_stats(ds.values, lsl, usl)
     reuse = fig is not None
-    f = build_figure(ds, st, size=size, bins=bins, title=title, fig=fig)
+    f = build_figure(ds, st, size=size, bins=bins, title=title, fig=fig,
+                     extras=extras)
     save_figure(f, out_path, size=size, dpi=dpi)
     if not reuse:
         import matplotlib.pyplot as plt
