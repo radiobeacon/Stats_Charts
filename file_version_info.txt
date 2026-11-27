@@ -1,0 +1,33 @@
+# UTF-8
+#
+# PyInstaller 版本资源：让 exe 在 Windows 资源管理器中显示正规的文件属性，
+# 同时降低安全软件把未签名的 PyInstaller 程序误判为未知程序的概率。
+
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 0, 0, 0),
+    prodvers=(1, 0, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [
+        StringTable(
+          '040904B0',
+          [StringStruct('CompanyName', 'PMJ'),
+           StringStruct('FileDescription', 'JMP-style Distribution Report Generator'),
+           StringStruct('FileVersion', '1.0.0.0'),
+           StringStruct('InternalName', 'jmp_dist'),
+           StringStruct('LegalCopyright', 'Copyright (C) 2026'),
+           StringStruct('OriginalFilename', 'dist_report.exe'),
+           StringStruct('ProductName', 'Distribution Report Generator'),
+           StringStruct('ProductVersion', '1.0.0.0')])
+      ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)

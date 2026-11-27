@@ -1,0 +1,254 @@
+{
+  "n": 3,
+  "spec": {
+    "lsl": null,
+    "usl": null
+  },
+  "quantiles": {
+    "0": 48.5,
+    "0.5": 48.516,
+    "2.5": 48.58,
+    "10": 48.82,
+    "25": 49.3,
+    "50": 50.1,
+    "75": 50.75,
+    "90": 51.14,
+    "97.5": 51.335,
+    "99.5": 51.387,
+    "100": 51.4
+  },
+  "descriptives": {
+    "n": 3,
+    "mean": 50.0,
+    "sd": 1.4525839046333944,
+    "sd_pop": 1.1860297916438125,
+    "se": 0.8386497083606079,
+    "var": 2.109999999999998,
+    "cv": 2.9051678092667883,
+    "skew": -0.3083245636617727,
+    "kurt": null,
+    "skew_raw_g1": -0.1258729760229352,
+    "kurt_raw_g2": -1.4999999999999998,
+    "min": 48.5,
+    "q1": 49.3,
+    "median": 50.1,
+    "q3": 50.75,
+    "max": 51.4,
+    "ci_lo": 46.39158154301864,
+    "ci_hi": 53.60841845698136,
+    "cp": null,
+    "cpk": null,
+    "pp": null,
+    "ppk": null,
+    "dpmo_expected": null,
+    "dpmo_observed": null,
+    "sigma_level": null,
+    "cpm": null
+  },
+  "qq": {
+    "slope": 1.6677712808736402,
+    "intercept": 50.0,
+    "r2": 0.9964454976303314,
+    "polyfit_slope": 1.6677712808736407,
+    "polyfit_intercept": 49.99999999999999,
+    "r2_polyfit": 0.9964454976303316,
+    "scores_blom": [
+      -0.8694237732888861,
+      0.0,
+      0.8694237732888861
+    ],
+    "scores_rankit": [
+      -0.967421566101701,
+      0.0,
+      0.967421566101701
+    ],
+    "scores_median_rank": [
+      -0.8207920883323805,
+      0.0,
+      0.8207920883323807
+    ],
+    "sorted_values": [
+      48.5,
+      50.1,
+      51.4
+    ]
+  },
+  "t_dist": {
+    "t_ppf_0.975": 4.302652729749462,
+    "t_ppf_0.995": 9.924843200918287,
+    "t_cdf_at_2.0": 0.908248290463863,
+    "t_sf_at_1.5": 0.13619656244550055
+  },
+  "normality": {
+    "n": 3,
+    "shapiro_W": 0.9964454976303319,
+    "shapiro_p": 0.8860672969362645,
+    "anderson_A2": 0.19345299333368438,
+    "anderson_critical_values": {
+      "15": 0.374,
+      "10": 0.421,
+      "5": 0.501,
+      "2.5": 0.582,
+      "1": 0.69
+    },
+    "anderson_reject_at_5pct": false,
+    "anderson_p_table": 0.15,
+    "anderson_p_table_note": "scipy>=1.17 table-interpolated p-value; capped at 0.15, coarse for well-fitting samples",
+    "anderson_p_mc": 0.8905109489051095,
+    "anderson_p_mc_note": "scipy.stats.goodness_of_fit, statistic='ad', n_mc_samples=10000, random_state=SEED (seeded Monte Carlo)",
+    "p_value_note": "JMP/Minitab report a Stephens(1974) analytic AD p-value; none of the scipy variants above matches it exactly. Keep the A2 statistic as the authoritative value and fill jmp_reference / minitab_reference when real software output is available."
+  },
+  "distribution_fit": {
+    "normal": {
+      "k": 2,
+      "aic": 13.537299717367466,
+      "aicc": null,
+      "loglik": -4.768649858683733,
+      "params": [
+        50.0,
+        1.1860297916438125
+      ],
+      "error": null
+    },
+    "lognormal": {
+      "k": 2,
+      "aic": 13.546454464507981,
+      "aicc": null,
+      "loglik": -4.773227232253991,
+      "params": [
+        0.023763516800494128,
+        0.0,
+        49.98590135827301
+      ],
+      "error": null
+    },
+    "weibull_2p": {
+      "k": 2,
+      "aic": 13.498522505954428,
+      "aicc": null,
+      "loglik": -4.749261252977214,
+      "params": [
+        49.728476626680035,
+        0.0,
+        50.57020631946286
+      ],
+      "error": null,
+      "jmp_alpha": 50.57020631946286,
+      "jmp_beta": 49.728476626680035
+    },
+    "gamma_2p": {
+      "k": 2,
+      "aic": 13.54312423694074,
+      "aicc": null,
+      "loglik": -4.77156211847037,
+      "params": [
+        1773.1371014822234,
+        0.0,
+        0.028198609096952154
+      ],
+      "error": null
+    },
+    "exponential_1p": {
+      "k": 1,
+      "aic": 31.47213803256888,
+      "aicc": 35.47213803256888,
+      "loglik": -14.73606901628444,
+      "params": [
+        0.0,
+        50.0
+      ],
+      "error": null
+    },
+    "_best_aicc": "weibull_2p"
+  },
+  "capability_extra": {
+    "pp": null,
+    "ppk": null,
+    "cpm": null,
+    "dpmo_expected": null,
+    "dpmo_observed": null,
+    "sigma_level": null,
+    "note": "Cp/Cpk currently use the overall sample sd (ddof=1); Minitab defines within-sigma Cp/Cpk and overall-sigma Pp/Ppk. This is a known Phase 1 decision point."
+  },
+  "control_chart": {
+    "i_mr": {
+      "center": 50.0,
+      "mr_bar": 1.4499999999999993,
+      "d2_n2": 1.1283791670955126,
+      "sigma_within": 1.2850290419064985,
+      "i_ucl": 53.85508712571949,
+      "i_lcl": 46.14491287428051,
+      "mr_ucl": 4.737149999999998,
+      "mr_lcl": 0.0
+    },
+    "constants": {
+      "2": {
+        "c4": 0.7978845608028655,
+        "d2": 1.1283791670955126
+      },
+      "3": {
+        "c4": 0.8862269254527579,
+        "d2": 1.692568750643269
+      },
+      "5": {
+        "c4": 0.9399856029866253,
+        "d2": 2.3259289472810396
+      },
+      "10": {
+        "c4": 0.9726592741215883,
+        "d2": 3.0775054616703468
+      }
+    },
+    "constants_note": "c4 from gamma functions; d2 from numerical integration of the range expectation. A2/D3/D4 for n>2 are computed in Phase 2; D4(n=2)=3.267 is the published table value."
+  },
+  "histogram_fd_bins": 6,
+  "jmp_reference": null,
+  "minitab_reference": null,
+  "case_id": "normal_tiny_n3",
+  "category": "edge",
+  "description": "N=3: sample-corrected G1/G2 are not defined the same way.",
+  "source": "synthetic",
+  "tags": [
+    "edge",
+    "tiny"
+  ],
+  "csv_file": "cases/normal_tiny_n3.csv",
+  "csv_sha256": "b7c574633481a777949f23c4dac45ef6b999d33e47eec38b8f907e2b1427d539",
+  "implementation_snapshot": {
+    "authority": "IMPLEMENTATION_SNAPSHOT - values produced by the current pmj implementation; a regression guard, NOT a scipy-authoritative reference",
+    "verdict_rows": [
+      [
+        "Normality (R²)",
+        "Very close to normal (0.9964)"
+      ],
+      [
+        "Skewness",
+        "Near symmetric"
+      ],
+      [
+        "Kurtosis",
+        "Light tails"
+      ]
+    ],
+    "stats": {
+      "n": 3,
+      "mean": 50.0,
+      "sd": 1.4525839046333944,
+      "se": 0.8386497083606079,
+      "var": 2.109999999999998,
+      "min": 48.5,
+      "q1": 49.3,
+      "median": 50.1,
+      "q3": 50.75,
+      "max": 51.4,
+      "skew": -0.1258729760229352,
+      "kurt": -1.4999999999999998,
+      "ci_lo": 46.391581543018326,
+      "ci_hi": 53.608418456981674,
+      "cv": 2.9051678092667883,
+      "cp": null,
+      "cpk": null,
+      "r2_normal": 0.9964454976303316
+    }
+  }
+}

@@ -1,0 +1,134 @@
+"""Visual theme: palette, fonts and every fixed English string on the figure.
+
+All figure text lives here so that a future locale switch or wording change
+touches exactly one file. Nothing here affects the GUI, which stays Chinese.
+"""
+from __future__ import annotations
+
+_FONTS_READY = False
+
+PALETTE = {
+    "ink": "#1a1a1a",
+    "grid": "#d9dde3",
+    "hist": "#8fa8c8",
+    "hist_edge": "#5b7392",
+    "curve": "#c0392b",
+    "mean": "#c0392b",
+    "median": "#1f7a4d",
+    "spec": "#d81b1b",
+    "pts": "#2c5f96",
+    "fit": "#c0392b",
+    "panel_bg": "#f6f7f9",
+    "spine": "#9aa3ad",
+    "rule": "#b9c0c9",
+    "row_label": "#3c4450",
+    "subtitle": "#55606d",
+    "footer": "#98a1ab",
+}
+
+LABELS = {
+    # axes and titles
+    "hist_title": "Histogram",
+    "qq_title": "Normal Quantile Plot",
+    "hist_y": "Count",
+    "qq_x": "Normal Quantile",
+    "qq_y": "Ball_Value",
+    "normal_curve": "Normal",
+    "fit_prefix": "Fit: ",
+    "fit_r2": "R\u00b2=",
+    "title_suffix": "Ball_Value",
+    "footer": "JMP-style Distribution Report",
+    "nan": "NaN",
+    "unit_prefix": "UNIT",
+    # table headers
+    "quantiles": "Quantiles",
+    "summary": "Summary Statistics",
+    "assessment": "Assessment",
+    "minimum": "minimum",
+    "maximum": "maximum",
+    # summary statistic row labels
+    "rows": {
+        "N": "N",
+        "Mean": "Mean",
+        "StdDev": "Std Dev",
+        "StdErr": "Std Err Mean",
+        "CI": "95% CI (mean)",
+        "Variance": "Variance",
+        "CV": "CV %",
+        "Skewness": "Skewness",
+        "Kurtosis": "Kurtosis",
+        "Minimum": "Minimum",
+        "Maximum": "Maximum",
+        "LSL": "LSL",
+        "USL": "USL",
+        "Cp": "Cp",
+        "Cpk": "Cpk",
+    },
+    # assessment row labels
+    "verdict": {
+        "Cpk": "Cpk Rating",
+        "Normality": "Normality (R\u00b2)",
+        "Skewness": "Skewness",
+        "Kurtosis": "Kurtosis",
+        "QQTail": "QQ Tail",
+    },
+    # assessment verdict values
+    "cpk": {
+        "poor": "Poor (<1.0)",
+        "marginal": "Marginal (1.0~1.33)",
+        "good": "Good (1.33~1.67)",
+        "excellent": "Excellent (>=1.67)",
+    },
+    "normality": {
+        "very_close": "Very close to normal",
+        "approx": "Approximately normal",
+        "slight": "Slight deviation",
+        "moderate": "Moderate deviation",
+        "significant": "Significant deviation",
+    },
+    "skew": {
+        "near": "Near symmetric",
+        "mod_right": "Moderately right-skewed",
+        "mod_left": "Moderately left-skewed",
+        "strong_right": "Strongly right-skewed",
+        "strong_left": "Strongly left-skewed",
+    },
+    "kurt": {
+        "heavy": "Heavy tails",
+        "normal": "Normal tails",
+        "light": "Light tails",
+    },
+    "qq": {
+        "follow": "Tails follow fit",
+        "left": "Left tail {d} fit",
+        "right": "Right tail {d} fit",
+        "both_below": "Both tails below fit",
+        "both_above": "Both tails above fit",
+        "sshape": "Tails deviate (S-shape)",
+        "below": "below",
+        "above": "above",
+    },
+}
+
+
+def setup_fonts() -> None:
+    """Configure matplotlib's CJK-capable sans-serif stack (idempotent)."""
+    global _FONTS_READY
+    if _FONTS_READY:
+        return
+    import matplotlib
+    from matplotlib import font_manager
+
+    preferred = ["Microsoft YaHei", "SimHei", "Noto Sans CJK SC",
+                 "Source Han Sans SC", "PingFang SC", "Arial Unicode MS", "DejaVu Sans"]
+    available = {f.name for f in font_manager.fontManager.ttflist}
+    chosen = [f for f in preferred if f in available]
+    matplotlib.rcParams["font.sans-serif"] = chosen + ["DejaVu Sans"]
+    matplotlib.rcParams["font.family"] = "sans-serif"
+    matplotlib.rcParams["axes.unicode_minus"] = False
+    matplotlib.rcParams["path.simplify"] = True
+    _FONTS_READY = True
+
+
+# Compatibility alias used by older callers.
+_setup_fonts = setup_fonts

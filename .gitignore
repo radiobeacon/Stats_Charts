@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# IDE / OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# PyInstaller build artifacts (keep the delivered exe local, not in git)
+build/
+build_scipy/
+build_default_check/
+dist/
+dist_scipy/
+dist_default_check/
+clean_probe/
+*.spec.bak
+*.log
+
+# WorkBuddy workspace metadata (kept locally, not archived)
+.workbuddy/
