@@ -2,7 +2,7 @@
 
 Nothing in this module imports scipy at module scope. ``compute_extra_rows``
 resolves ``pmj.stats.inference`` lazily, so *importing* the report package
-still does not drag scipy into the process. The four features are enabled by
+still does not drag scipy into the process. All features are enabled by
 default: see :func:`resolve_extras`. Pass ``""`` / ``"none"`` to fall back to
 the classic 3-plot report.
 """
@@ -11,8 +11,9 @@ from __future__ import annotations
 from ..core.theme import LABELS
 from .rows import Row, fmt
 
-FEATURE_ORDER = ("boxplot", "cdf", "probability", "ad_p", "ppk", "fit_all")
-# User-facing default. The shipped exe bundles scipy, so all four features
+FEATURE_ORDER = ("boxplot", "cdf", "probability", "ad_p", "ppk",
+                 "tolerance", "fit_all")
+# User-facing default. The shipped exe bundles scipy, so all features
 # are live; on a bare interpreter render() falls back if scipy is missing.
 DEFAULT_EXTRAS = FEATURE_ORDER
 _DISABLE = frozenset({"none", "off", "classic", "no"})
@@ -96,6 +97,9 @@ def compute_extra_rows(features, ctx) -> list[Row]:
             rows.append(("R", ex["Pp"], fmt(cap.get("pp"), 3)))
             rows.append(("R", ex["Ppk"], fmt(cap.get("ppk"), 3)))
 
+    if "tolerance" in features:
+        rows.extend(_tolerance_rows(inf, ctx))
+
     if "prob_fit" in features:
         # Same memoised call the probability plot makes - no extra MLE work.
         data = inf.probability_plot_data(ctx.values)
@@ -108,6 +112,32 @@ def compute_extra_rows(features, ctx) -> list[Row]:
         rows.extend(_fit_all_rows(inf, ctx))
 
     return rows
+
+
+def _tolerance_rows(inf, ctx) -> list[Row]:
+    """Two-sided 95%/99% tolerance intervals (normal + non-parametric).
+
+    The normal interval uses the Howe/Wald-Wolfowitz approximate factor -
+    the label keeps the word "Howe" so nobody reads it as the exact
+    Odeh/Howe / non-central-t method. The non-parametric row is
+    distribution-free [min, max]; its achieved confidence is printed inline
+    because with small n it silently falls short of the nominal 95%.
+    """
+    ex = LABELS["rows_ext"]
+    iv = inf.intervals(ctx.values)  # conf=0.95, coverage=0.99 defaults
+    tn = iv["tolerance_normal"]
+    npv = iv["tolerance_nonparametric"]
+    conf_pct = npv.get("achieved_confidence")
+    if conf_pct is not None and conf_pct == conf_pct:  # not NaN
+        np_text = (f"{fmt(npv['lower'])} ~ {fmt(npv['upper'])}"
+                   f"  (conf {conf_pct * 100.0:.1f}%)")
+    else:
+        np_text = f"{fmt(npv.get('lower'))} ~ {fmt(npv.get('upper'))}"
+    return [
+        ("R", ex["Tol_Normal"], f"{fmt(tn.get('lower'))} ~ {fmt(tn.get('upper'))}"),
+        ("R", ex["Tol_k"], fmt(tn.get("k_howe"), 3)),
+        ("R", ex["Tol_NP"], np_text),
+    ]
 
 
 def _sd_ci_text(ctx, data) -> str:

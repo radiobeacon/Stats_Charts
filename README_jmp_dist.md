@@ -78,7 +78,7 @@ Tcl/Tk、VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个�
 | `--size` | `1/4K`(1920×1080，默认) / `4K`(3840×2160) / `1920x1080` 等 |
 | `--batch` | 输入为目录时批量处理 |
 | `--title` | 自定义图表标题 |
-| `--extras` | 扩展报表项，逗号分隔：`boxplot,cdf,probability,ad_p,ppk,fit_all,all`；**默认全部开启**，`none` 关闭（详见第四节末） |
+| `--extras` | 扩展报表项，逗号分隔：`boxplot,cdf,probability,ad_p,ppk,tolerance,fit_all,all`；**默认全部开启**，`none` 关闭（详见第四节末） |
 | `--no-extras` | 关闭全部扩展项，回到经典 3 图型（不需要 scipy） |
 
 退出码：`0` 成功，`2` 输入路径不存在 / 没有找到 CSV / 参数非法。
@@ -104,6 +104,7 @@ Tcl/Tk、VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个�
 - **Assessment** — 5 行细分判定：`Cpk Rating`、`Normality (R²)`、
   `Skewness`、`Kurtosis`、`QQ Tail`（规则见第六节）
 - **Extended Statistics** — Anderson-Darling A²、AD p 值、Pp / Ppk（整体 σ 口径）、
+  95%/99% 容差区间（正态 Howe 近似 + 非参数 [min, max] 及其实际置信度）、
   概率图拟合的 Mean / Std Dev 与其 95% CI、`Best Fit (AICc)`、`-2LogLike`、
   AICc 以及其余分布按 AICc 升序的对照行（JMP「Fit All」口径）+ Weibull α / β
 
@@ -117,8 +118,8 @@ Tcl/Tk、VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个�
 
 ### 扩展报表项（Phase 1，默认全开）
 
-6 项扩展能力**默认全部启用**：图型开关 3 个（箱线图 / CDF / 概率图），
-表格行开关 3 个（AD / Pp·Ppk / Fit All）。启用后左侧图区自动排布
+7 项扩展能力**默认全部启用**：图型开关 3 个（箱线图 / CDF / 概率图），
+表格行开关 4 个（AD / Pp·Ppk / 容差区间 / Fit All）。启用后左侧图区自动排布
 （≤4 张图单列堆叠；≥5 张自动双栏，奇数时最后一张跨列——概率图带残差带，
 正好占满整行），右侧表格追加 `Extended Statistics` 区块。按需精简或回退：
 
@@ -129,6 +130,7 @@ Tcl/Tk、VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个�
 | `probability` | 图型 | 概率图（AICc 最优分布 + 95% 置信带 + 标准化残差带） |
 | `ad_p` | 表格行 | Anderson-Darling A² 与 AD p 值 |
 | `ppk` | 表格行 | Pp / Ppk（整体 σ 口径；无规格限时不出这两行，与 Cp/Cpk 同规则） |
+| `tolerance` | 表格行 | 95%/99% 双侧容差区间：正态 Howe 近似区间 + k 因子 + 非参数 [min, max]（行内标出实际达到的置信度） |
 | `fit_all` | 表格行 | 概率图 Mean / Std Dev + 95% CI、`Best Fit (AICc)`、`-2LogLike`、AICc、其余分布 AICc 升序、Weibull α / β |
 
 > 开关名与图型名故意解耦：`probability` 是**图**，`fit_all` 才是那批**行**
@@ -150,7 +152,7 @@ python jmp_dist.py -i X1_Y1.csv -o out.png --lsl 40 --usl 65 --no-extras
 python jmp_dist.py -i X1_Y1.csv -o out.png --lsl 40 --usl 65 --extras none
 ```
 
-GUI 的「扩展报表：箱线图 / CDF / 概率图 / Fit All」复选框默认勾选（单项开关
+GUI 的「扩展报表：箱线图 / CDF / 概率图 / 容差区间 / Fit All」复选框默认勾选（单项开关
 只在 CLI 提供），设置会被记住；取消勾选等价于 `--no-extras`。
 
 - **需要 scipy**：扩展项通过 `pmj/stats/inference.py` 懒加载，源码环境需装
@@ -159,13 +161,19 @@ GUI 的「扩展报表：箱线图 / CDF / 概率图 / Fit All」复选框默认
 - **AD p 值口径**：scipy 表插值 p 值（上限 0.15），**不等于** JMP/Minitab 的
   Stephens 解析 p 值；以 A² 统计量为权威，详见 `tests/golden/manifest.json`。
 - **Pp/Ppk 口径**：整体 σ，与报表现有 Cp/Cpk 的 σ 定义不同，不要直接比较数值。
+- **容差区间口径**：正态区间用 Howe / Wald-Wolfowitz **近似**因子
+  `k = √((n-1)(1+1/n)·z²((1+p)/2) / χ²(α, n-1))`，不是精确的 Odeh/Howe 或
+  非中心 t 方法，行标签里的 "Howe" 就是提醒。非参数区间是分布无关的
+  [min, max]，其置信度 `1 - n·p^(n-1) + (n-1)·p^n` 随 n 增长很慢
+  （99% 覆盖需 n≈630 才达 95% 置信），所以行内直接标出实际置信度，
+  避免小样本下被误读为 95%。两者均**不是 JMP 对标值**。
 - **概率图置信带口径**：delta 法 `se(Q(p)) = √(gᵀΣg)`，Σ 取数值观测 Fisher
   信息（BFGS 数值 Hessian）之逆，**只含参数不确定性**，不含 JMP 置信带里的
   次序统计量项 `p(1-p)/n`，因此比 JMP 略窄。这是自研口径，**不是 JMP 对标值**。
 - **双回归基线**：`tests/verify_png_baseline.py` 同时锁定默认（26 张）与
   classic（26 张）两套 PNG 的 sha256；classic 一套与 Phase 1 之前逐字节一致。
   默认效果见示例图 `out/normal_n156_extras.png`。
-- **性能**：6 项默认全开时单张约 **2.2 s**，`--no-extras` 约 **1.0 s**
+- **性能**：7 项默认全开时单张约 **2.2 s**，`--no-extras` 约 **1.0 s**
   （normal_n156、非复用 figure、本机 4 次取均值）。概率图与 Fit All 行共用同一份
   MLE memo，因此相对旧的 4 项版本只增加一次数值 Hessian，而不是两次完整拟合。
 
@@ -252,7 +260,7 @@ python jmp_dist.py -i X1_Y1.csv        # 带文件直接打开界面
 **`scipy>=1.17`**（见 `requirements.txt`）。交付的 exe 已内置 scipy，
 不打包 pandas / statsmodels。t 分布分位数与 CDF 仍在
 `pmj/stats/distributions.py` 内零依赖实现，与 `scipy.stats.t` 的偏差 < 1e-10
-（黄金对照集实测）；scipy 只服务于 6 项扩展报表项。
+（黄金对照集实测）；scipy 只服务于 7 项扩展报表项。
 
 **开发 / 验证**依赖：`pytest`（见 `requirements-dev.txt`，已含运行时集合）。
 Phase 1 扩展统计通过 `pmj/stats/inference.py` 门面调用 scipy：它用
@@ -311,7 +319,7 @@ DIST_REPORT = Report(id="jmp_distribution", grid=GridSpecDef(),
                      decorations=(draw_header,), toggles={})
 ```
 
-`Report.toggles` 已接入 6 项扩展能力（默认全开），启用时左侧图区由
+`Report.toggles` 已接入 7 项扩展能力（默认全开），启用时左侧图区由
 `_extras_grid()` / `_extras_cells()` 动态排布（单列堆叠或双栏 + 奇数尾跨列，
 跨列只覆盖图区、不侵入统计面板列）；classic 路径仍走原来的 2×2 布局代码，
 一字未改。统计面板的行数由 `build_report_lines()` 决定，超出的扩展区块用
@@ -351,12 +359,20 @@ PYZ 中确认含 1960 个 scipy 模块条目。两版在 `--no-extras` 下出图
 旧版 40 MB exe 已归档在 `dist/_archive/`（不入 git）。
 
 **v1.2.0.0 重建实测（2026-11-30，Phase 1 报表收尾）**：exe **75.8 MB**
-（79,476,925 字节，比 v1.1 多 53 KB，来自概率图与 Fit All 行代码），
+（79,476,134 字节，比 v1.1 多约 52 KB，来自概率图与 Fit All 行代码），
 CLI 出图 24.3 s；默认与 `--no-extras` 两条路径产出的 PNG 分别与
 `png_baseline.json` / `png_baseline_classic.json` 中 `normal_n156` 的
 sha256 **逐字节一致**，`--extras probability,fit_all` 子集与非法参数
-（rc=2 + 可用项提示）均正常，未生成错误日志。当前交付版默认启用 **6 项**
-扩展报表。
+（rc=2 + 可用项提示）均正常，未生成错误日志。
+
+**v1.3.0.0 重建实测（2026-11-30，Phase 1 容差区间收尾）**：加入第 7 项
+`tolerance` 后重建，exe **75.8 MB**（79,479,346 字节，比 v1.2 多 3,212 字节），
+构建 109 s。实机验证：默认出图 sha256
+`4024534d…82cb`、`--no-extras` 出图 `85b722f0…301c`，与两套源码基线的
+`normal_n156` **逐字节一致**；`--extras tolerance` 单开关只追加三行容差区间
+（裁剪图复核）；非法 `--extras nope` rc=2 并提示 7 个可用名 + `all` / `none`；
+未生成 `jmp_dist_error.log`。exe 版本资源 `FileVersion` / `ProductVersion`
+= **1.3.0.0**。当前交付版默认启用 **7 项**扩展报表。
 
 **回归基准**：`tests/baseline_summary.csv` 是重构前 316 个单元的全字段汇总。
 改动统计或绘图代码后，跑一次全量批量并与它做全字段 diff。Phase 0 验收时，

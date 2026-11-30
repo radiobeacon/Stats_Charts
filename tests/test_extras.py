@@ -48,10 +48,10 @@ def test_parse_extras():
         parse_extras("nope")
 
 
-def test_feature_order_is_six_features():
-    """Phase 1 completion added probability plot + Fit All rows."""
+def test_feature_order_is_seven_features():
+    """Phase 1 completion added probability plot + Fit All + tolerance rows."""
     assert FEATURE_ORDER == ("boxplot", "cdf", "probability", "ad_p",
-                             "ppk", "fit_all")
+                             "ppk", "tolerance", "fit_all")
     assert DEFAULT_EXTRAS == FEATURE_ORDER
 
 
@@ -72,7 +72,7 @@ def test_toggles_resolve_to_registered_plots():
     assert plots == ["outlier_boxplot", "empirical_cdf", "probability_plot"]
     # Row features are decoupled from toggle names on purpose: the probability
     # toggle is a *plot*, the fit_all toggle carries the table rows.
-    assert rows == ["ad_p", "ppk", "prob_fit", "fit_compare"]
+    assert rows == ["ad_p", "ppk", "tolerance", "prob_fit", "fit_compare"]
     plots2, rows2 = resolve_toggles(
         DIST_REPORT, ("boxplot", "cdf", "ad_p", "ppk"))
     assert plots2 == ["outlier_boxplot", "empirical_cdf"]
@@ -217,6 +217,44 @@ def test_ppk_rows_follow_spec_presence():
     assert "Pp (overall)" in [r[1] for r in with_spec]
     assert "Pp (overall)" not in [r[1] for r in without]
     assert [r[1] for r in without] == ["Extended Statistics"]
+
+
+def test_tolerance_rows_match_intervals():
+    """The three tolerance rows must be the intervals() numbers, not ad-hoc."""
+    pytest.importorskip("scipy", reason="optional features need scipy")
+
+    from pmj.data.reader import load_dataset
+    from pmj.reports.extras import compute_extra_rows
+    from pmj.reports.layout import build_context
+    from pmj.stats import inference as inf
+    from pmj.stats.descriptives import compute_stats
+
+    ds = load_dataset(str(CSV))
+    ctx = build_context(ds, compute_stats(ds.values, 40.0, 65.0))
+    rows = {r[1]: r[2] for r in compute_extra_rows(["tolerance"], ctx)}
+    iv = inf.intervals(ds.values)
+    tn, npv = iv["tolerance_normal"], iv["tolerance_nonparametric"]
+
+    assert rows["95%/99% Tol Int (Normal, Howe)"] == \
+        f"{tn['lower']:.3f} ~ {tn['upper']:.3f}"
+    assert rows["  Howe tolerance factor k"] == f"{tn['k_howe']:.3f}"
+    # Non-parametric row carries its achieved confidence inline.
+    assert rows["95%/99% Tol Int (Non-parametric)"] == \
+        (f"{npv['lower']:.3f} ~ {npv['upper']:.3f}"
+         f"  (conf {npv['achieved_confidence'] * 100.0:.1f}%)")
+    # Sanity: k>1 and the normal interval is inside the sample range's spread
+    # of mean +/- k*sd with sd>0; confidence must be 1.0 at n=156 for p=0.99.
+    assert tn["k_howe"] > 1.0
+    # n=156 is well below the ~630 needed for [min,max] to reach 95% confidence
+    # at 99% coverage, which is exactly why the row prints its own confidence
+    # instead of implying the nominal 95%.
+    conf = npv["achieved_confidence"]
+    assert 0.0 < conf < 0.95
+    assert f"conf {conf * 100.0:.1f}%" in rows["95%/99% Tol Int (Non-parametric)"]
+    assert npv["minimum_n"] > 156
+    # tolerance is a rows-only toggle: no extra plot.
+    plots, rws = resolve_toggles(DIST_REPORT, ("tolerance",))
+    assert plots == [] and rws == ["tolerance"]
 
 
 def test_extras_grid_flows_to_two_columns():

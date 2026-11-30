@@ -45,6 +45,7 @@ DIST_REPORT = Report(
         "probability": {"type": "plot", "plot": "probability_plot"},
         "ad_p": {"type": "rows", "rows": ("ad_p",)},
         "ppk": {"type": "rows", "rows": ("ppk",)},
+        "tolerance": {"type": "rows", "rows": ("tolerance",)},
         "fit_all": {"type": "rows", "rows": ("prob_fit", "fit_compare")},
     },
 )
@@ -56,7 +57,7 @@ def build_figure(ds, stats, size=(1920, 1080), bins: int | None = None,
                  extras=None):
     """Build the JMP-style report Figure. ``fig`` may be reused in batch mode.
 
-    ``extras=None`` enables all four Phase 1 features (the shipped default).
+    ``extras=None`` enables every Phase 1 feature (the shipped default).
     Pass ``""`` / ``"none"`` for the classic 3-plot layout.
     """
     ctx = build_context(ds, stats, size=size, bins=bins, title=title)

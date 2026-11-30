@@ -28,7 +28,7 @@ def main(argv=None) -> int:
     ap.add_argument("--title", default=None, help="自定义标题")
     ap.add_argument("--extras", default=None,
                     help="扩展报表项，逗号分隔：boxplot,cdf,probability,ad_p,"
-                         "ppk,fit_all,all；默认全部开启；none / off 关闭")
+                         "ppk,tolerance,fit_all,all；默认全部开启；none / off 关闭")
     ap.add_argument("--no-extras", action="store_true",
                     help="关闭全部扩展报表项，回到经典 3 图型（不需要 scipy）")
     # 允许把 CSV / 文件夹直接拖到 exe 图标上启动（位置参数，可多个）

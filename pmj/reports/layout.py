@@ -112,8 +112,8 @@ def render(report: Report, ctx: PlotContext, fig=None,
     """Assemble a figure from a Report. Passing ``fig`` reuses it (batch mode).
 
     ``enabled`` empty runs the classic 3-plot drawing code untouched. The
-    public ``build_figure`` resolves the user-facing default to all four
-    Phase 1 features; here we still guard the scipy dependency, so a build
+    public ``build_figure`` resolves the user-facing default to every
+    Phase 1 feature; here we still guard the scipy dependency, so a build
     without scipy (e.g. the 40 MB classic exe) degrades to the classic
     report instead of crashing.
     """

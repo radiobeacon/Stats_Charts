@@ -114,6 +114,7 @@
 ## 3. 差距矩阵
 
 覆盖率定义：`✅ 已有` / `🟡 部分` / `⬜ 缺口`；难度按 1（直接画）~5（需新统计引擎）计。
+**下表是 2026-11-27 规划时点快照**；截至 2026-11-30 Phase 1 完结，A/B/C 三个 P1 域的图表与报表项已全部接入（实现状态以 §11 为准）。
 
 | # | 功能域 | 目标项数(估算) | 现状 | 覆盖 | 难度 | 优先级 | 主要新增依赖 |
 |---|---|---:|---|---|---:|---|---|
@@ -178,7 +179,7 @@
 > **已拍板（2026-11-27）**：采用方案 B（引入 scipy），分三步落地 ——
 > ① 黄金对照数据集（已完成）；② `pmj/stats/inference.py` 可选运行时门面 +
 > 含 scipy exe 实测（已完成）；③ Phase 1 报表接入 AD / Weibull MLE /
-> 容差区间时，正式切换到含 scipy 的交付版（待做）。详见 §11。
+> 容差区间时，正式切换到含 scipy 的交付版（已完成 2026-11-30，v1.3.0.0）。详见 §11。
 
 ### D3 — 静态 PNG vs 交互式
 
@@ -418,7 +419,7 @@ scipy 只在 `render()` 阶段按需解析。
 | **Phase 0** | **已完成 2026-11-27** | 见下 |
 | **Phase 1 准备** | **已完成 2026-11-27** | 引入 scipy + 黄金对照数据集 + 含 scipy exe 实测 + 口径决策，见下 |
 | **Phase 1 统计层** | **已完成 2026-11-27** | `inference.py` 可选后端 + `reference_only` 目标值对齐，见下 |
-| Phase 1 图型 / 报表 | **默认开启 2026-11-27 → 收尾 2026-11-30** | **6 项能力默认全开**（新增概率图 + Fit All 行）+ 含 scipy 交付 exe v1.2.0.0；容差区间报表接入仍待续 |
+| Phase 1 图型 / 报表 | **默认开启 2026-11-27 → Phase 1 完结 2026-11-30** | **7 项能力默认全开**（概率图 + Fit All 行 + 容差区间行）+ 含 scipy 交付 exe v1.3.0.0；Phase 1 图表与报表项全部接入 |
 | Phase 2 | 待开始 | 量产看板与 SPC |
 | Phase 3 | 按需 | — |
 | Phase 4 | 默认不启动 | — |
@@ -490,12 +491,12 @@ scipy 只在 `render()` 阶段按需解析。
   的功能与输出完全不变；默认重建版 PYZ 中 scipy 条目 **0**、体积 40.0 MB、
   普通环境出图 sha256 与基线一致。展示层接入见下一节。
 
-> D2 已定。展示层切片 → 默认开启 → 含 scipy 交付 → Phase 1 报表收尾
-> 已全部完成，见下三节。
-> **Phase 1 剩余工作**：① 容差区间接入报表（概率图与 Fit All 已于
-> 2026-11-30 完成）；② 拿到真实 JMP / Minitab 输出后填
-> `jmp_reference` / `minitab_reference`；③ 决定 Howe 近似容差因子是否
-> 升级为精确 Odeh/Howe 算法；④ Phase 2 的 Wafer Map 看板与 SPC。
+> D2 已定。展示层切片 → 默认开启 → 含 scipy 交付 → Phase 1 报表收尾 →
+> Phase 1 容差区间收尾 已全部完成，见下四节。
+> **Phase 1 图表与报表项已全部接入（2026-11-30 完结，exe v1.3.0.0）。**
+> **后续独立排期（不属图表接入）**：① 拿到真实 JMP / Minitab 输出后填
+> `jmp_reference` / `minitab_reference`；② 决定 Howe 近似容差因子是否
+> 升级为精确 Odeh/Howe 算法；③ Phase 2 的 Wafer Map 看板与 SPC。
 
 ### 展示层切片（第一阶段，默认关闭，2026-11-27）
 
@@ -551,7 +552,8 @@ scipy 只在 `render()` 阶段按需解析。
 
 ### Phase 1 报表收尾（第三阶段，2026-11-30）
 
-补上概率图与 Fit All 两块，扩展能力从 4 项升到 **6 项**，交付 exe 升 `1.2.0.0`。
+补上概率图与 Fit All 两块，扩展能力从 4 项升到 **6 项**，交付 exe 升 `1.2.0.0`
+（同日第四阶段补容差区间后升至 `1.3.0.0`，见下节）。
 
 - **概率图（`probability_plot`）**：对 AICc 最优分布画 JMP 风格概率图 ——
   数据散点 + 拟合分位数线 + 95% 置信带 + 规格线（水平参考线），
@@ -589,8 +591,41 @@ scipy 只在 `render()` 阶段按需解析。
   不变、且实测 **26/26** 逐字节一致（红线守住）；`verify_golden.py`
   **19 PASS / 1 已接受口径差异 / 0 FAIL**；20 个黄金 case 全开关批量
   **20/20** 通过且无 warning；`import jmp_dist` 仍不加载 scipy。
-- **仍未做**：容差区间（Tolerance Interval）报表接入、真实 JMP / Minitab
-  对标值、Howe 近似 → 精确 Odeh/Howe 容差因子、Phase 2 的 Wafer Map 看板与 SPC。
+- **仍未做**：容差区间（Tolerance Interval）报表接入（→ 同日第四阶段完成）、
+  真实 JMP / Minitab 对标值、Howe 近似 → 精确 Odeh/Howe 容差因子、
+  Phase 2 的 Wafer Map 看板与 SPC。
+
+### Phase 1 容差区间收尾（第四阶段，2026-11-30，Phase 1 完结）
+
+补上第 7 项 `tolerance`，Phase 1 图表与报表项至此**全部接入**，交付 exe 升
+`1.3.0.0`。这是 ROADMAP 原计划 Phase 1 的最后一块（D2 备注的「唯一剩余项」）。
+
+- **报表行（3 行，放在 Pp/Ppk 之后）**：
+  - `95%/99% Tol Int (Normal, Howe)` = `lower ~ upper`，Howe / Wald-Wolfowitz
+    近似因子 `k = √((n-1)(1+1/n)·z²((1+p)/2) / χ²(α, n-1))`；**行标签保留
+    "Howe" 字样**，明确不是精确 Odeh/Howe 或非中心 t 方法（口径红线）。
+  - `  Howe tolerance factor k`：因子单独成行，便于人工核对 mean ± k·sd。
+  - `95%/99% Tol Int (Non-parametric)` = `[min, max]` **行内附实际置信度**
+    `(conf xx.x%)`。分布无关区间的置信度 `1 - n·p^(n-1) + (n-1)·p^n` 随 n
+    增长极慢（99% 覆盖率下 n=156 仅 **46.3%**，需 n≈630 才达 95%），若只印
+    名义值会系统性误导，因此把 Beta(n-1,2) 的实际置信度直接写进数值列。
+- **复用现有统计层**：全部数值来自 `inference.intervals()`（Phase 1 统计层
+  已实现并有黄金测试锚定），本阶段只做报表接线，零新统计实现。
+- **面板密度**：45 → 48 行，扩展区块 8.4 pt 下最后一行未裁切（裁剪图复核），
+  暂不需要进一步压缩；若后续再加行需先重排面板。
+- **验证**：`pytest tests/ -q` **65 passed**（FEATURE_ORDER 改 7 项、
+  resolve_toggles 行序列、新增容差行与 `intervals()` 逐字段一致 +
+  非参数置信度 < 0.95 + rows-only 无图断言）；默认基线 26 张重刷
+  **26/26**，classic 基线文件 `--update` 前后 sha256 不变、实测 **26/26**；
+  黄金 **19 PASS / 1 已接受口径差异 / 0 FAIL**；20 case 全开关批量
+  **20/20 无 warning**（`-W error::UserWarning` 下统计）；
+  `import jmp_dist` 仍不加载 scipy。
+- **exe v1.3.0.0**：79,479,346 字节（比 v1.2 多 3,212 B），实机默认与
+  `--no-extras` 出图与两套基线逐字节一致；`--extras tolerance` 单开关只追加
+  三行；非法值 rc=2；版本资源 1.3.0.0。
+- **Phase 1 后剩余（不属图表接入，后续独立排期）**：真实 JMP / Minitab
+  对标值填入 `jmp_reference` / `minitab_reference`；Howe 近似 →
+  精确 Odeh/Howe 容差因子；Phase 2 Strip/Wafer Map 看板与 SPC。
 
 ---
 

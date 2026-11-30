@@ -78,6 +78,12 @@ LABELS = {
         "M2LogLike": "-2LogLike",
         "AICc": "AICc",
         "Weibull": "Weibull α / β",
+        # Tolerance intervals. "Howe" stays in the label on purpose: the
+        # factor is the Howe/Wald-Wolfowitz approximation, not the exact
+        # Odeh/Howe or non-central-t method, and the figure says so.
+        "Tol_Normal": "95%/99% Tol Int (Normal, Howe)",
+        "Tol_k": "  Howe tolerance factor k",
+        "Tol_NP": "95%/99% Tol Int (Non-parametric)",
     },
     "fit_names": {
         "normal": "Normal",
