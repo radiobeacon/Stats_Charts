@@ -344,6 +344,14 @@ render(DIST_REPORT, table, out_path, size=(1920, 1080))
 > `CONVENTION_SNAPSHOT` / `IMPLEMENTATION_SNAPSHOT`；
 > AD 的 p 值三套口径（临界值表 / 表插值 / 固定种子 Monte Carlo）均已在
 > manifest 标注与 JMP/Minitab 解析 p 值不同，以 A² 统计量为权威。
+>
+> **↑ 该限定已于 2026-11-30 部分解除**：列级量（8 个描述统计 + 11 个报表
+> 分位数）已用本机 **JMP Pro 16.1.0** 授权版逐 case 取数并填入
+> `expected/*.json['jmp_reference']`，分位数口径随之切到 Type 6；
+> `minitab_reference` 与平台级 JMP 值仍为 `null`。详见 §11 第五阶段。
+> 同日上方的 **5474 字段 / 19 PASS / 1 BOUNDARY** 与
+> 「316 单元 `baseline_summary.csv` 逐字段 0 差异」均被更新为
+> **5854 字段 / 18 PASS / 2 BOUNDARY** 与「仅 Q1/Q3 变化的重生成基准」。
 
 **已拍板的两项决策**（`manifest.json.decisions`，2026-11-27）：
 
@@ -370,7 +378,9 @@ scipy 只在 `render()` 阶段按需解析。
 
 **易错项清单（逐项写单测）**：
 
-- 分位数定义：JMP 用加权平均插值，Minitab 与 numpy `percentile(linear)` 有细微差异；极端分位点取 min/max 的约定
+- 分位数定义：**已闭环（2026-11-30）** — 实测 JMP 16 = Type 6（Weibull，
+  绘图位置 k/(n+1)），0%/100% 取 min/max；numpy `percentile(method=
+  "weibull")` 与之逐点吻合到 ~1e-14。原「JMP 用加权平均插值」的推测不准确。
 - G1/G2 取样校正系数（现有实现已校正，保持）
 - Anderson-Darling 小样本修正；p 值查表/近似公式
 - Weibull 参数化：JMP 用 α(尺度)/β(形状)，scipy 用 `c, loc, scale`，转换别弄反
@@ -626,6 +636,81 @@ scipy 只在 `render()` 阶段按需解析。
 - **Phase 1 后剩余（不属图表接入，后续独立排期）**：真实 JMP / Minitab
   对标值填入 `jmp_reference` / `minitab_reference`；Howe 近似 →
   精确 Odeh/Howe 容差因子；Phase 2 Strip/Wafer Map 看板与 SPC。
+
+### 真实 JMP 列级对标 + 分位数切 Type 6（第五阶段，2026-11-30）
+
+三项独立排期里的 **① 真实 JMP 对标值** 落地（列级部分），并顺带纠正了一个
+影响全局的口径错误。
+
+**无头 JMP 的能力边界（本阶段最重要的工程结论）**：`jmp.exe <script.jsl>`
+在命令行模式下**不渲染报表**，因此一切「读报表结果树」的操作 —— `dist <<
+Report` 后取 `N Items`、`XPath("//NumberColBox")`、
+`Get Results Table(Data Table)`、平台 `Save Summary / Save Quantiles /
+Save Journal` —— **全部挂起且无任何告警**（`Visible` / `Invisible` /
+`Wait(2)` / `Batch Interactive(1)` 均无效，`JMP Alert` 窗口用 UIA 也抓不到
+可点按钮）。可用的是纯数据通路：`Open(csv)` → 列 `Get Values` 得到真实
+Matrix → JSL 数学函数（`Mean / Std Dev / Min / Max / Quantile`）→
+`Save Text File`。取数脚本因此自己实现 JMP 的公式，而不是抄报表。三个
+踩过的坑：`Names Default To Here(1)` 必须是脚本**第一条语句**（否则启动即
+弹告警、连日志都写不出）；列消息 `c << Get Mean` 返回 `Scriptable[]`
+延迟对象、`Char()` 转不出来；**嵌套 `If` 在批处理里会静默不跑**，必须全扁平。
+
+**取数管线**（`tests/jmp_ref/`）：`norm/*.csv`（20 个与黄金集**值完全一致**
+的输入，写盘前逐字节校验）→ `jsl/{cid}.jsl` + `jsl/k_{cid}.jsl`（每 case
+独立进程，5~6 s，`watchdog.py` 单线程轮询兜掉模态弹窗）→ `jmpout/` +
+`kurt/` → `build_jmp_reference.py` 合并为 `jmp_reference.json`（JMP 的 `.`
+→ JSON `null`）→ `generate_golden.py` 嵌入 `expected/*.json`。
+
+**分位数口径：Type 7 → Type 6（已拍板，`manifest.decisions.quantile_type6`）**
+用真实 JMP 输出对照后发现原 numpy `linear`（Type 7）默认值与 JMP 不一致：
+JMP 用 **Type 6（Weibull，p_k = k/(n+1)）**，`normal_n156` 的 11 个报表百分位
+（含 0%/100% 边界）与 `method="weibull"` 全部吻合到 ~1e-14，而 Type 7 连
+0.5% 都不同。经确认切到 Type 6 与 JMP/Minitab 对齐：`descriptives.Q_METHOD
+= "weibull"`，新增 `pctile()` 作为全项目唯一入口，`compute_stats` 的
+Q1/Q3、`compute_quantiles` 的 11 个百分位、FD 分箱、箱线图 Tukey 围栏
+全部继承；`plots/extras.py` 的水平箱线图改走 `ax.bxp()`（matplotlib 3.11 的
+`boxplot()` 既无 `method` 参数、`boxplot(method=)` 也不支持），五数概括由
+Type 6 手工组装。`scipy_ref.py` 同步（它不从 core import，用字面量）。
+
+**对标结果（20 case × 19 字段 = 380 列级字段）**：**376 严格一致**，4 处差异
+全部落在既有 `KNOWN_BOUNDARY` 分类内、无一新增：
+- `normal_tiny_n3` skew / kurt —— n<5 口径（JMP 报校正 G1 `-0.308325` /
+  kurt n/a，我们按 2026-11-27 决策报原始 g1/g2），即已拍板项；
+- `near_constant` skew / kurt —— 方差 ~1e-12，G1/G2 由求和顺序主导，
+  相对差 ~6e-8，是浮点噪声而非公式分歧。
+
+mean / sd / min / max / median 与全部 220 个分位数值 **0 差异**。
+
+**验证与影响**：黄金 **5854 字段 / 18 PASS + 2 BOUNDARY / 0 FAIL**，
+`generate_golden.py --check` 逐字节可复现；`pytest -q` **66 passed**（新增
+`test_jmp_reference_coverage` 守-reference 完整性、`test_manifest_integrity`
+改为断言列级已验证 + 平台级仍 pending，`test_golden` / `test_inference`
+两侧都经 `project_to_jmp()` 走真实 JMP 对照）。Type 6 使 3 个 case 的 FD
+分箱 −1、箱线图围栏随 IQR 变，default 与 classic 两套 PNG 基线**合法重刷**
+并重验 **26/26 一致**；重刷前用 `git stash` 回退三个统计文件确认旧基线
+**26/26 逐字节一致**，证明 50 处漂移**只**来自口径切换、无夹带改动。
+
+**316 单元回归基准 `tests/baseline_summary.csv` 同步重生成**：Q1 有 302 个
+单元、Q3 有 299 个单元变化（最大 |Δ| 0.29），**其余 12 列逐字节不变**——
+Median / Mean / StdDev / Skew / Kurt / Cp / Cpk / R2 都不依赖 Type，这条
+「只动两列」的性质由新脚本 `tests/generate_baseline_summary.py
+--expect-only Q1,Q3` 强制断言（该脚本按 Phase 0 的列集、四舍五入与
+CRLF+BOM 版式复现整个文件，`--check` 式重生成而非手改）。
+
+**exe 重建 v1.3.1.0**：Type 6 改变交付输出（报表分位数表、分位数箱线图、
+中位数线以下的面板），必须重打包。归档 v1.3.0.0 至
+`dist/_archive/分布报表生成器_v1.3.0.0_type7.exe` 后
+`python -m PyInstaller jmp_dist.spec --noconfirm` 重建，实机出图与重刷后的
+默认基线逐字节一致。
+
+**红线守住**：平台级 JMP 值（N Items、−2LogLikelihood、AIC/AICc/BIC、
+拟合分布参数、Ppk、能力直方图）与全部 Minitab 值**仍为 `null`**，manifest
+明写 PENDING 及原因；报告与文档不说「已完成 JMP 对标」，只说
+「列级量已用 JMP Pro 16.1.0 验证」。
+
+**仍未做**：平台级 JMP 值（需 GUI 渲染，可考虑手动出 JMP journal 再解析，
+或让 JMP 交互式跑一次批处理导出）、Minitab 对标值、精确 Odeh/Howe 容差因子、
+Phase 2 Strip/Wafer Map 看板与 SPC。
 
 ---
 

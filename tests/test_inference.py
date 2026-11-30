@@ -62,6 +62,14 @@ def test_extended_stats_matches_golden(case):
     rec = inf.extended_stats(_values(case), lsl, usl, include_mc=False)
     actual = _golden_comparable(rec)
 
+    # jmp_reference holds real JMP 16 output, not a value this program
+    # produces, so the runtime record legitimately carries null there.
+    # Project the implementation onto the shape of the JMP block instead and
+    # let the same comparator check it (see verify_golden.project_to_jmp).
+    jmp_block = expected.get("jmp_reference")
+    if isinstance(jmp_block, dict):
+        actual["jmp_reference"] = vg.project_to_jmp(jmp_block, actual)
+
     diffs: list = []
     checked = vg.compare(expected, actual, "", case["id"],
                          int(expected["n"]), float(TOL["absolute"]),

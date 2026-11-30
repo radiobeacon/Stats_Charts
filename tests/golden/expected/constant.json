@@ -407,7 +407,31 @@
     "constants_note": "c4 from gamma functions; d2 from numerical integration of the range expectation. A2/D3/D4 for n>2 are computed in Phase 2; D4(n=2)=3.267 is the published table value."
   },
   "histogram_fd_bins": 10,
-  "jmp_reference": null,
+  "jmp_reference": {
+    "descriptives": {
+      "n": 60,
+      "mean": 50.0,
+      "sd": 0.0,
+      "min": 50.0,
+      "max": 50.0,
+      "median": 50.0,
+      "skew": null,
+      "kurt": null
+    },
+    "quantiles": {
+      "0": 50.0,
+      "0.5": 50.0,
+      "2.5": 50.0,
+      "10": 50.0,
+      "25": 50.0,
+      "50": 50.0,
+      "75": 50.0,
+      "90": 50.0,
+      "97.5": 50.0,
+      "99.5": 50.0,
+      "100": 50.0
+    }
+  },
   "minitab_reference": null,
   "case_id": "constant",
   "category": "edge",

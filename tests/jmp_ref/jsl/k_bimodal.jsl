@@ -1,0 +1,13 @@
+Names Default To Here( 1 );
+d = "E:/AI_Dev/PMJ-JMP/tests/jmp_ref/kurt/";
+dt = Open( "E:/AI_Dev/PMJ-JMP/tests/jmp_ref/norm/bimodal.csv" );
+v = dt:v << Get Values;
+n = N Row( v );
+m = Mean( v );
+m2 = Mean( (v - m) ^ 2 );
+m4 = Mean( (v - m) ^ 4 );
+g2 = m4 / (m2 ^ 2) - 3;
+k = (n - 1) / ((n - 2) * (n - 3)) * ((n + 1) * g2 + 6);
+Save Text File( d || "bimodal.txt", "kurt=" || Char( k ) || "|g2=" || Char( g2 ) );
+Save Text File( d || "DONE.txt", "ok" );
+Quit();

@@ -5,8 +5,13 @@ cases plus size/parameter variants stand in for them. Two baselines are
 maintained:
 
   * ``png_baseline.json``         - shipped default (all 4 Phase 1 features on)
-  * ``png_baseline_classic.json`` - ``--no-extras`` classic 3-plot report,
-    bit-for-bit identical to the pre-Phase-1 output
+  * ``png_baseline_classic.json`` - ``--no-extras`` classic 3-plot report.
+    It held the pre-Phase-1 digests until 2026-11-30, when the project-wide
+    switch to Type 6 quantiles (manifest.decisions['quantile_type6'])
+    legitimately refreshed it too: the classic flow still draws the quantile
+    panel, whose numbers changed. Both baselines were re-verified byte-stable
+    after the refresh, and a git-stash revert to the Type 7 code reproduced the
+    *old* digests 26/26, proving the drift came only from the convention.
 
     python tests/verify_png_baseline.py --update   # regenerate both baselines
     python tests/verify_png_baseline.py            # compare (exit 1 on drift)

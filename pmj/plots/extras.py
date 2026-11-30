@@ -12,26 +12,43 @@ from statistics import NormalDist
 import numpy as np
 
 from ..core.theme import LABELS, PALETTE as C
+from ..stats.descriptives import pctile
 from .registry import PlotResult, register
 
 
 def _horizontal_boxplot(ax, v, **kw):
-    """Prefer ``orientation`` (matplotlib >= 3.9); fall back to ``vert``."""
+    """Horizontal boxplot drawn from Type 6 (weibull) quartiles.
+
+    ``ax.boxplot`` computes quartiles with numpy "linear" (Type 7) internally and
+    exposes no ``method`` kwarg, so we precompute the five-number summary under
+    the project-wide JMP convention and hand it to ``ax.bxp``. Whiskers reach
+    the most extreme points inside the 1.5 x IQR fences; points beyond are
+    fliers.
+    """
+    q1, med, q3 = pctile(v, [25.0, 50.0, 75.0])
+    iqr = q3 - q1
+    lo_fence, hi_fence = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+    inliers = v[(v >= lo_fence) & (v <= hi_fence)]
+    stats = dict(
+        med=float(med), q1=float(q1), q3=float(q3),
+        whislo=float(inliers.min()) if inliers.size else float(q1),
+        whishi=float(inliers.max()) if inliers.size else float(q3),
+        fliers=np.asarray(v[(v < lo_fence) | (v > hi_fence)], dtype=float),
+    )
     try:
-        return ax.boxplot(v, orientation="horizontal", **kw)
-    except TypeError:
-        return ax.boxplot(v, vert=False, **kw)
+        return ax.bxp([stats], orientation="horizontal", **kw)
+    except TypeError:  # matplotlib < 3.x without ``orientation``
+        return ax.bxp([stats], vert=False, **kw)
 
 
 @register("outlier_boxplot", needs=("y",),
           tags=("distribution", "jmp", "minitab", "phase1"))
 def outlier_boxplot(ax, ctx) -> PlotResult:
     v = ctx.values
-    q1, q3 = np.percentile(v, [25.0, 75.0])
+    q1, q3 = pctile(v, [25.0, 75.0])
     iqr = q3 - q1
     lo_fence, hi_fence = q1 - 1.5 * iqr, q3 + 1.5 * iqr
     n_out = int(np.count_nonzero((v < lo_fence) | (v > hi_fence)))
-
     _horizontal_boxplot(
         ax, v, widths=0.42, patch_artist=True,
         boxprops=dict(facecolor=C["hist"], edgecolor=C["hist_edge"], lw=1.2),

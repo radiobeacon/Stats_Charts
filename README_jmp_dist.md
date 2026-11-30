@@ -368,15 +368,27 @@ sha256 **逐字节一致**，`--extras probability,fit_all` 子集与非法参�
 **v1.3.0.0 重建实测（2026-11-30，Phase 1 容差区间收尾）**：加入第 7 项
 `tolerance` 后重建，exe **75.8 MB**（79,479,346 字节，比 v1.2 多 3,212 字节），
 构建 109 s。实机验证：默认出图 sha256
-`4024534d…82cb`、`--no-extras` 出图 `85b722f0…301c`，与两套源码基线的
+`4024534d…82cb`、`--no-extras` 出图 `85b722f0…301c`，与当时两套源码基线的
 `normal_n156` **逐字节一致**；`--extras tolerance` 单开关只追加三行容差区间
 （裁剪图复核）；非法 `--extras nope` rc=2 并提示 7 个可用名 + `all` / `none`；
-未生成 `jmp_dist_error.log`。exe 版本资源 `FileVersion` / `ProductVersion`
-= **1.3.0.0**。当前交付版默认启用 **7 项**扩展报表。
+未生成 `jmp_dist_error.log`。
+（这两个 sha256 是 **Type 7 时期**的历史值，分位数口径切换后已失效，见下。）
 
-**回归基准**：`tests/baseline_summary.csv` 是重构前 316 个单元的全字段汇总。
-改动统计或绘图代码后，跑一次全量批量并与它做全字段 diff。Phase 0 验收时，
-重构后的 316 张 PNG 与重构前逐张 sha256 一致，该文件也逐字段一致。
+**v1.3.1.0 重建实测（2026-11-30，分位数切 Type 6）**：口径变化会改变交付输出
+（分位数表、分位数箱线图与 Tukey 围栏），因此必须重打包。先归档
+v1.3.0.0 → `dist/_archive/分布报表生成器_v1.3.0.0_type7.exe`，再
+`python -m PyInstaller jmp_dist.spec --noconfirm` 重建，构建约 151 s，
+exe **75.8 MB**（79,480,087 字节）。实机验证 `normal_n156` 与 `with_outliers`
+两个 case：exe 出图、源码内 `process_one()` 出图、`png_baseline.json`
+三者 **sha256 完全一致**（`debe0b96…38977` / `f77a2f43…`）。
+exe 版本资源 `FileVersion` / `ProductVersion` = **1.3.1.0**。交付版默认启用
+**7 项**扩展报表（与 v1.3 相同，本次只改统计口径，未增删功能）。
+
+**回归基准**：`tests/baseline_summary.csv` 是 316 个真实单元的全字段汇总，
+由 `tests/generate_baseline_summary.py` 可复现生成（改统计口径后用它
+`--expect-only <允许变化的列> --write`，把「重生成」变成可断言的动作而不是手改）。
+Phase 0 验收时，重构后的 316 张 PNG 与重构前逐张 sha256 一致。
+2026-11-30 因 Type 6 重生成：仅 Q1 / Q3 变化，其余 12 列逐字节不变。
 
 ### 黄金对照数据集（Phase 1 准备，2026-11-27）
 
@@ -385,21 +397,37 @@ sha256 **逐字节一致**，`--extras probability,fit_all` 子集与非法参�
 | `tests/golden/generate_golden.py` | 固定种子生成 20 个 case（17 合成 + 3 真实快照）→ `cases/*.csv` / `expected/*.json` / `manifest.json` |
 | `pmj/stats/scipy_ref.py` | 用 scipy 独立推导权威值：t 分布、正态分位、G1/G2、QQ、Shapiro/AD、5 分布 MLE+AICc、Pp/Ppk/DPMO/Cpm、I-MR 与 c4/d2 常数 |
 | `tests/golden/verify_golden.py` | 现有实现 vs 黄金值逐字段 diff，**不需要 scipy**；支持 `--case` / `--strict`，输出 `verification_report.json` |
-| `tests/test_golden.py` | 现有核心的 pytest 回归入口 |
-| `tests/test_inference.py` | Phase 1 后端对 `reference_only` 目标值逐字段比对 + 区间/检验自洽测试（27 项） |
+| `tests/jmp_ref/` | **真实 JMP Pro 16.1.0 无头取数管线**：`norm/*.csv`（与黄金集逐值一致的输入）→ `jsl/*.jsl`（每 case 独立进程）→ `jmpout/` + `kurt/` → `build_jmp_reference.py` 合并成 `jmp_reference.json`，由 `generate_golden.py` 嵌入 `expected/*.json['jmp_reference']` |
+| `tests/test_golden.py` | 现有核心的 pytest 回归入口 + 真实 JMP 列级对照 + reference 完整性守护 |
 
 形态覆盖：正态基线 / N=8 / N=3、左右偏、重尾轻尾、双峰、离群、全同值、
 近常量、低 Cpk 均值偏移、规格限在轴外、单侧与无规格限、
 BOM+分号+空值+空行+无表头容错，以及 3 个真实单元快照
 （`X1_Y1` / `X8_Y6` / `X10_Y1`）。
 
-权威等级在 `manifest.json` 里分三层：`SCIPY_AUTHORITATIVE`（可独立复算）、
-`CONVENTION_SNAPSHOT`（分位数插值 / FD 分箱，口径约定）、
+权威等级在 `manifest.json` 里分层：`JMP_VERIFIED`（真实 JMP 16 已验证）、
+`SCIPY_AUTHORITATIVE`（可独立复算）、
+`CONVENTION_SNAPSHOT`（FD 分箱，口径约定）、
 `IMPLEMENTATION_SNAPSHOT`（Assessment 判定文本，防回归）。
-**尚未跑 JMP / Minitab**：每个 expected 里 `jmp_reference` /
-`minitab_reference` 为 `null`，在拿到真实软件输出前不能称为「与 JMP 对标」。
-AD 的 p 值另有三套口径（临界值表 / 表插值 / 固定种子 Monte Carlo），
-manifest 明确标注它们与 JMP/Minitab 的解析 p 值不同，以 A² 统计量为权威。
+
+**JMP 对标进度（2026-11-30）**：列级量 —— `n` / 均值 / 标准差 / 最小 / 最大 /
+中位数 / 偏度 / 峰度 + 11 个报表分位数，共 **20 case × 19 = 380 个字段** ——
+已用本机授权 **JMP Pro 16.1.0** 无头批处理逐 case 取数填入
+`expected/*.json['jmp_reference']`，其中 **376 个严格一致**，剩余 4 个是既有
+`KNOWN_BOUNDARY`（`normal_tiny_n3` 的 n<5 口径、`near_constant` 方差 ~1e-12
+导致的 ~6e-8 浮点噪声），**没有新增分歧**。
+仍为 `null`、仍不能声称对标的是：**Minitab 全部数值**，以及 **平台级 JMP 数值**
+（N Items、−2LogLikelihood、AIC/AICc/BIC、拟合分布参数、Ppk、能力直方图）——
+JMP 命令行模式不渲染报表，这些值所在的报表对象模型读不到（详见 ROADMAP
+§11 第五阶段）。
+
+**分位数口径（2026-11-30 已拍板，见 `manifest.json.decisions.quantile_type6`）**：
+全项目 **Type 7（numpy 默认 `linear`）→ Type 6（Weibull，绘图位置 k/(n+1)）**。
+依据是真实 JMP 16 输出：`normal_n156` 的 11 个报表百分位（含 0%/100% 边界）
+与 `numpy percentile(method="weibull")` 全部吻合到约 1e-14，而 Type 7 连 0.5%
+都不同；Minitab 同用 Type 6。入口是 `descriptives.pctile()`，描述统计的
+Q1/Q3、分位数表、FD 分箱、箱线图 Tukey 围栏全部继承。**代价**：3 个 case 的
+FD 分箱数 −1、箱线图围栏随 IQR 变，default 与 classic 两套 PNG 基线合法重刷。
 
 **口径决策（2026-11-27 已拍板，见 `manifest.json` 的 `decisions`）**：
 n<5 的 G1/G2 **保持现有零依赖核心口径，不改统计核心、不改任何已验收输出**。
@@ -410,19 +438,27 @@ n=3 两者都用原始 g1/g2；n≤2 为 NaN。理由：316 个真实单元 n=15
 n<5 的这两行显示 `n/a (N<5)` —— 这是展示层规则。`verify_golden.py` 把该
 差异标为 `KNOWN_BOUNDARY`（已接受的口径差异），`--strict` 仍可强制升级为失败。
 
-当前结果：20 case / **5474 字段 → 19 PASS、1 已接受口径差异、0 FAIL**；
-`--check` 20 case 逐字节可复现；`pytest tests/ -q` **58 passed**（21 现有核心
-+ 27 Phase 1 后端 + 10 展示层/默认开关）；316 个真实单元统计量与
-`baseline_summary.csv` 逐字段 0 差异。`tests/test_inference.py` 另把
+当前结果：20 case / **5854 字段 → 18 PASS、2 已接受口径差异、0 FAIL**；
+`--check` 20 case 逐字节可复现；`pytest tests/ -q` **66 passed**。
+`tests/test_inference.py` 另把
 `reference_only` 的目标值（AD/Shapiro、5 分布 MLE+AICc、Pp/Ppk/DPMO/Cpm、
 I-MR 常数、t 分布、QQ）全部对上，证明 `pmj/stats/inference.py` 可作为
 Phase 1 实现基准。
+
+**316 单元回归基准（`tests/baseline_summary.csv`）** 已随 Type 6 重生成：
+Q1 有 302 个单元、Q3 有 299 个单元变化（最大 0.29），**其余 12 列逐字节不变**
+（N / Mean / StdDev / Min / Median / Max / CV% / Skew / Kurt / R2_Normal /
+LSL / USL / Cp / Cpk）。该文件由 `tests/generate_baseline_summary.py` 可复现
+生成，`--expect-only Q1,Q3` 会断言「只有这两列动了」，因此重生成不是手改。
+Type 6 不动中位数与 Cp/Cpk（它们不依赖 Q1/Q3），受影响的是分位数表与
+箱线图围栏。
 
 ```
 python tests/golden/generate_golden.py --check   # 复现性自检（需 scipy）
 python tests/golden/verify_golden.py            # 回归门禁（不需 scipy）
 python tests/verify_png_baseline.py             # 双基线：默认 + classic 各 26 张 PNG（需 scipy）
-python -m pytest tests/ -q                      # 全量回归（58 项）
+python tests/generate_baseline_summary.py --expect-only Q1,Q3   # 316 单元基准
+python -m pytest tests/ -q                      # 全量回归（66 项）
 ```
 
 ---

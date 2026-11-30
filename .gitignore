@@ -33,3 +33,14 @@ clean_probe/
 
 # WorkBuddy workspace metadata (kept locally, not archived)
 .workbuddy/
+
+# Scratch output from headless JMP runs (screenshots, alert dumps, one-off probes)
+tests/jmp_ref/*.png
+tests/jmp_ref/@AutomationLog.txt
+tests/jmp_ref/alerts.log
+tests/jmp_ref/DONE.txt
+tests/jmp_ref/jmpout/DONE.txt
+tests/jmp_ref/kurt/DONE.txt
+
+# Overview image kept local by agreement
+TAB3_*.png

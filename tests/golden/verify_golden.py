@@ -67,9 +67,24 @@ def _is_nan(x) -> bool:
 def _classify(case_id: str, n: int, path: str) -> str:
     """Separate accepted convention deviations from real bugs.
 
+    Two groups of paths reach this function:
+
+    ``descriptives.*`` / ``implementation_snapshot.*`` -- pmj vs scipy.
     See manifest.decisions['g1_g2_small_n']: the n<5 G1/G2 convention was
-    explicitly closed, so these are KNOWN_BOUNDARY (accepted) rather than
-    open defects. --strict still escalates them.
+    explicitly closed, so these are KNOWN_BOUNDARY rather than open defects.
+
+    ``jmp_reference.*`` -- pmj vs the real JMP Pro 16 column-level values
+    (manifest.decisions['quantile_type6'], manifest.authority.jmp_minitab).
+    The comparison there is deliberately strict: a disagreement in any other
+    leaf -- quantiles included -- is a regression against licensed software,
+    not a convention. Only the four documented deviations stay accepted:
+      normal_tiny_n3  skew / kurt  -- pmj reports raw g1/g2 for n<5 while JMP
+                            reports sample-corrected G1 and n/a for kurtosis;
+                            this is the accepted 2026-11-27 decision.
+      near_constant   skew / kurt  -- variance ~1e-12, so G1/G2 are dominated
+                            by the order of summation; the relative gap is
+                            ~6e-8, i.e. float noise, not a formula difference.
+    --strict still escalates everything.
     """
     leaf = path.rsplit(".", 1)[-1]
     if leaf in ("skew", "kurt") and n < 5:
@@ -79,6 +94,27 @@ def _classify(case_id: str, n: int, path: str) -> str:
     if "cpk" in path and case_id == "near_constant":
         return "KNOWN_BOUNDARY"
     return "FAIL"
+
+
+def project_to_jmp(jmp_block: dict, actual: dict) -> dict:
+    """Build the implementation side of ``jmp_reference``.
+
+    The walk is driven by the *JMP* block so that a renamed or dropped field
+    surfaces as MISSING_KEY instead of silently shrinking the comparison --
+    the real-software reference must never be quietly compared against less
+    than it contains.
+    """
+    out = {}
+    for section, values in jmp_block.items():
+        src = actual.get(section)
+        if not isinstance(values, dict) or not isinstance(src, dict):
+            out[section] = {"<section>": f"no comparable '{section}' block"}
+            continue
+        block = {}
+        for key in values:
+            block[key] = src.get(key, "<missing>")
+        out[section] = block
+    return out
 
 
 def compare(expected, actual, path: str, case_id: str, n: int,
@@ -249,6 +285,11 @@ def main() -> int:
             actual = actual_values(csv_path, lsl, usl)
             checked = compare(expected, actual, "", cid,
                               int(expected["n"]), abs_tol, rel_tol, diffs)
+            jmp_block = expected.get("jmp_reference")
+            if isinstance(jmp_block, dict):
+                checked += compare(jmp_block, project_to_jmp(jmp_block, actual),
+                                   "jmp_reference", cid,
+                                   int(expected["n"]), abs_tol, rel_tol, diffs)
         except Exception as exc:  # implementation blew up: a hard failure
             import traceback
 

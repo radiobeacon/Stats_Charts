@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "generated_utc": "2026-11-30T04:03:57+00:00",
-  "manifest_created_utc": "2026-11-27T06:21:14+00:00",
+  "generated_utc": "2026-11-30T09:55:04+00:00",
+  "manifest_created_utc": "2026-11-30T09:07:54+00:00",
   "environment": {
     "python": "3.14.3",
     "numpy": "2.5.4",
@@ -15,11 +15,11 @@
   },
   "strict": false,
   "summary": {
-    "PASS": 19,
-    "BOUNDARY": 1,
+    "PASS": 18,
+    "BOUNDARY": 2,
     "FAIL": 0,
     "cases": 20,
-    "fields_compared": 5474,
+    "fields_compared": 5854,
     "return_code": 0
   },
   "compare_scope": {
@@ -29,7 +29,8 @@
       "qq",
       "t_dist",
       "histogram_fd_bins",
-      "implementation_snapshot"
+      "implementation_snapshot",
+      "jmp_reference"
     ],
     "reference_only": [
       "normality",
@@ -40,6 +41,23 @@
     "reference_only_reason": "Phase 1/2 features are not implemented yet; the values are pre-computed targets for those implementations."
   },
   "decisions": [
+    {
+      "id": "quantile_type6",
+      "decided": "2026-11-30",
+      "question": "分位数用哪种插值口径？numpy 默认 Type 7 与 JMP 不一致。",
+      "decision": "全项目切到 Type 6 (Weibull) —— pmj/stats/descriptives.Q_METHOD = 'weibull'，pctile() 是唯一入口，compute_stats 的 Q1/Q3、compute_quantiles 的十一个报表百分位、FD 分箱、箱线图围栏全部继承。",
+      "evidence": "真实 JMP Pro 16.1.0 无头批处理逐点取数（tests/jmp_ref）：normal_n156 的 11 个报表百分位（含 0%/100% 边界）与 numpy method='weibull' 全部吻合到 ~1e-14；20 个 case 的 220 个分位数值全部吻合。",
+      "impact": [
+        "黄金 expected 与 default / classic 两套 PNG 基线因此合法重刷。",
+        "3 个 case（near_constant / no_spec / real_X8_Y6）的 FD 分箱数 -1。",
+        "箱线图中位数与 Tukey 围栏随 Q1/Q3 同步变化。"
+      ],
+      "rationale": [
+        "JMP 与 Minitab 都用 Type 6（绘图位置 k/(n+1)），本项目对齐目标就是这两个软件，跟随其口径而不是跟随 numpy 默认值。",
+        "此前 Type 7 从未与任何外部软件对照过，属自洽快照而非权威。"
+      ],
+      "verification": "expected/<id>.json['jmp_reference']['quantiles'] 保存真实 JMP 值，verify_golden.py 逐点比对。"
+    },
     {
       "id": "g1_g2_small_n",
       "decided": "2026-11-27",
@@ -84,7 +102,7 @@
       "id": "normal_n156",
       "status": "PASS",
       "n": 156,
-      "fields_compared": 376,
+      "fields_compared": 395,
       "diff_count": 0,
       "diffs": []
     },
@@ -92,7 +110,7 @@
       "id": "normal_small_n8",
       "status": "PASS",
       "n": 8,
-      "fields_compared": 78,
+      "fields_compared": 97,
       "diff_count": 0,
       "diffs": []
     },
@@ -100,8 +118,8 @@
       "id": "normal_tiny_n3",
       "status": "BOUNDARY",
       "n": 3,
-      "fields_compared": 66,
-      "diff_count": 2,
+      "fields_compared": 85,
+      "diff_count": 4,
       "diffs": [
         {
           "path": "descriptives.skew",
@@ -117,6 +135,21 @@
           "actual": -1.4999999999999998,
           "kind": "NAN_MISMATCH",
           "classification": "KNOWN_BOUNDARY"
+        },
+        {
+          "path": "jmp_reference.descriptives.skew",
+          "expected": -0.308324563661773,
+          "actual": -0.1258729760229352,
+          "delta": 0.18245158763883781,
+          "kind": "NUMERIC",
+          "classification": "KNOWN_BOUNDARY"
+        },
+        {
+          "path": "jmp_reference.descriptives.kurt",
+          "expected": "NaN",
+          "actual": -1.4999999999999998,
+          "kind": "NAN_MISMATCH",
+          "classification": "KNOWN_BOUNDARY"
         }
       ]
     },
@@ -124,7 +157,7 @@
       "id": "right_skewed",
       "status": "PASS",
       "n": 120,
-      "fields_compared": 304,
+      "fields_compared": 323,
       "diff_count": 0,
       "diffs": []
     },
@@ -132,7 +165,7 @@
       "id": "left_skewed",
       "status": "PASS",
       "n": 120,
-      "fields_compared": 304,
+      "fields_compared": 323,
       "diff_count": 0,
       "diffs": []
     },
@@ -140,7 +173,7 @@
       "id": "heavy_tails",
       "status": "PASS",
       "n": 120,
-      "fields_compared": 304,
+      "fields_compared": 323,
       "diff_count": 0,
       "diffs": []
     },
@@ -148,7 +181,7 @@
       "id": "light_tails",
       "status": "PASS",
       "n": 120,
-      "fields_compared": 304,
+      "fields_compared": 323,
       "diff_count": 0,
       "diffs": []
     },
@@ -156,7 +189,7 @@
       "id": "bimodal",
       "status": "PASS",
       "n": 120,
-      "fields_compared": 304,
+      "fields_compared": 323,
       "diff_count": 0,
       "diffs": []
     },
@@ -164,7 +197,7 @@
       "id": "with_outliers",
       "status": "PASS",
       "n": 120,
-      "fields_compared": 304,
+      "fields_compared": 323,
       "diff_count": 0,
       "diffs": []
     },
@@ -172,23 +205,40 @@
       "id": "constant",
       "status": "PASS",
       "n": 60,
-      "fields_compared": 176,
+      "fields_compared": 195,
       "diff_count": 0,
       "diffs": []
     },
     {
       "id": "near_constant",
-      "status": "PASS",
+      "status": "BOUNDARY",
       "n": 60,
-      "fields_compared": 184,
-      "diff_count": 0,
-      "diffs": []
+      "fields_compared": 203,
+      "diff_count": 2,
+      "diffs": [
+        {
+          "path": "jmp_reference.descriptives.skew",
+          "expected": -0.372033372905116,
+          "actual": -0.37203335102608753,
+          "delta": 2.187902847783363e-08,
+          "kind": "NUMERIC",
+          "classification": "KNOWN_BOUNDARY"
+        },
+        {
+          "path": "jmp_reference.descriptives.kurt",
+          "expected": -0.603125156686332,
+          "actual": -0.603125167913763,
+          "delta": -1.1227430984916964e-08,
+          "kind": "NUMERIC",
+          "classification": "KNOWN_BOUNDARY"
+        }
+      ]
     },
     {
       "id": "shifted_mean",
       "status": "PASS",
       "n": 156,
-      "fields_compared": 376,
+      "fields_compared": 395,
       "diff_count": 0,
       "diffs": []
     },
@@ -196,7 +246,7 @@
       "id": "spec_outside_axis",
       "status": "PASS",
       "n": 156,
-      "fields_compared": 376,
+      "fields_compared": 395,
       "diff_count": 0,
       "diffs": []
     },
@@ -204,7 +254,7 @@
       "id": "single_spec_usl",
       "status": "PASS",
       "n": 100,
-      "fields_compared": 264,
+      "fields_compared": 283,
       "diff_count": 0,
       "diffs": []
     },
@@ -212,7 +262,7 @@
       "id": "no_spec",
       "status": "PASS",
       "n": 100,
-      "fields_compared": 262,
+      "fields_compared": 281,
       "diff_count": 0,
       "diffs": []
     },
@@ -220,7 +270,7 @@
       "id": "format_edge",
       "status": "PASS",
       "n": 58,
-      "fields_compared": 180,
+      "fields_compared": 199,
       "diff_count": 0,
       "diffs": []
     },
@@ -228,7 +278,7 @@
       "id": "no_header",
       "status": "PASS",
       "n": 60,
-      "fields_compared": 184,
+      "fields_compared": 203,
       "diff_count": 0,
       "diffs": []
     },
@@ -236,7 +286,7 @@
       "id": "real_X1_Y1",
       "status": "PASS",
       "n": 156,
-      "fields_compared": 376,
+      "fields_compared": 395,
       "diff_count": 0,
       "diffs": []
     },
@@ -244,7 +294,7 @@
       "id": "real_X8_Y6",
       "status": "PASS",
       "n": 156,
-      "fields_compared": 376,
+      "fields_compared": 395,
       "diff_count": 0,
       "diffs": []
     },
@@ -252,7 +302,7 @@
       "id": "real_X10_Y1",
       "status": "PASS",
       "n": 156,
-      "fields_compared": 376,
+      "fields_compared": 395,
       "diff_count": 0,
       "diffs": []
     }

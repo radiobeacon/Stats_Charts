@@ -53,6 +53,19 @@ class Stats:
 
 QUANTILE_PCTS = [0, 0.5, 2.5, 10, 25, 50, 75, 90, 97.5, 99.5, 100]
 
+# JMP / Minitab quantile convention: Type 6 (Weibull), plotting position
+# p_k = k/(n+1), i.e. numpy method="weibull" with h = (n+1)p clamped to
+# [1, n] so 0% and 100% land on min/max. Verified point-for-point against real
+# JMP 16 (see tests/jmp_ref and the ROADMAP): all eleven report percentiles
+# match to ~1e-14. The former numpy "linear" (Type 7) axis was only correct at
+# the median, so this is a correctness fix, not a cosmetic change.
+Q_METHOD = "weibull"
+
+
+def pctile(v: np.ndarray, p: float | list[float]):
+    """Quantile(s) under the single project-wide JMP convention (Type 6)."""
+    return np.percentile(v, p, method=Q_METHOD)
+
 
 def compute_stats(v: np.ndarray, lsl=None, usl=None) -> Stats:
     n = int(v.size)
@@ -65,7 +78,7 @@ def compute_stats(v: np.ndarray, lsl=None, usl=None) -> Stats:
         ci_lo, ci_hi = mean - tq * se, mean + tq * se
     else:
         ci_lo = ci_hi = float("nan")
-    q1, med, q3 = np.percentile(v, [25, 50, 75])
+    q1, med, q3 = pctile(v, [25, 50, 75])
     # JMP uses sample-corrected G1 / G2.
     if n > 2 and sd > 0:
         d = v - mean
@@ -96,13 +109,9 @@ def compute_stats(v: np.ndarray, lsl=None, usl=None) -> Stats:
 
 
 def compute_quantiles(v: np.ndarray) -> list[tuple[float, float]]:
-    """JMP convention: extremes are min/max, others use linear interpolation."""
-    out = []
-    for p in QUANTILE_PCTS:
-        if p == 0:
-            out.append((p, float(v.min())))
-        elif p == 100:
-            out.append((p, float(v.max())))
-        else:
-            out.append((p, float(np.percentile(v, p))))
-    return out
+    """The report percentile table under the single Type 6 (weibull) rule.
+
+    0% / 100% clamp to min / max through ``pctile`` itself, so no special
+    casing is needed here anymore.
+    """
+    return [(p, float(pctile(v, p))) for p in QUANTILE_PCTS]

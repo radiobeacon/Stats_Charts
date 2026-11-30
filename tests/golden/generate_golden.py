@@ -22,6 +22,7 @@ scipy is a development dependency only; the shipped exe stays dependency-free.
 from __future__ import annotations
 
 import argparse
+import copy
 import csv
 import hashlib
 import json
@@ -47,6 +48,10 @@ from pmj.stats.distributions import normal_scores  # noqa: E402
 CASES_DIR = HERE / "cases"
 EXPECTED_DIR = HERE / "expected"
 MANIFEST = HERE / "manifest.json"
+# Real JMP Pro 16 column-level values, produced by
+# tests/jmp_ref/build_jmp_reference.py from headless per-case JSL runs.
+JMP_REF = HERE.parent / "jmp_ref" / "jmp_reference.json"
+_JMP_DOC = {"loaded": False, "cases": {}}
 SAMPLE_DIR = Path("C:/Users/radio/Downloads/JSCK/STRIP-MOSAIC/units_csv")
 SEED = 20261127
 DEFAULT_SPEC = (40.0, 65.0)
@@ -242,12 +247,30 @@ def implementation_snapshot(v: np.ndarray, lsl, usl) -> dict:
     }
 
 
+def jmp_reference(case_id: str):
+    """Real JMP 16 column-level values for one case, or None if unavailable.
+
+    ``{"descriptives": {...}, "quantiles": {...}, "unverified": [...]}`` -- the
+    two value blocks mirror the shape of the scipy blocks above so
+    verify_golden.py can compare them with the same recursive walker.
+    """
+    if not _JMP_DOC["loaded"]:
+        _JMP_DOC["loaded"] = True
+        if JMP_REF.is_file():
+            _JMP_DOC["cases"] = json.loads(
+                JMP_REF.read_text(encoding="utf-8"))["cases"]
+    return copy.deepcopy(_JMP_DOC["cases"].get(case_id))
+
+
 def build_record(case: dict) -> dict:
     path = CASES_DIR / f"{case['id']}.csv"
     table = load_table(str(path))
     v = np.asarray(table.values, dtype=float)
     lsl, usl = _spec_of(case)
     rec = ref.compute_all(v, lsl, usl, seed=SEED)
+    jmp = jmp_reference(case["id"])
+    if jmp is not None:
+        rec["jmp_reference"] = jmp
     rec.update({
         "case_id": case["id"],
         "category": case["category"],
@@ -285,6 +308,31 @@ KNOWN_TRAPS = [
 # instead of looking like an unexplained "known failure".
 DECISIONS = [
     {
+        "id": "quantile_type6",
+        "decided": "2026-11-30",
+        "question": "分位数用哪种插值口径？numpy 默认 Type 7 与 JMP 不一致。",
+        "decision": ("全项目切到 Type 6 (Weibull) —— pmj/stats/descriptives."
+                     "Q_METHOD = 'weibull'，pctile() 是唯一入口，"
+                     "compute_stats 的 Q1/Q3、compute_quantiles 的十一个报表"
+                     "百分位、FD 分箱、箱线图围栏全部继承。"),
+        "evidence": ("真实 JMP Pro 16.1.0 无头批处理逐点取数（tests/jmp_ref）："
+                     "normal_n156 的 11 个报表百分位（含 0%/100% 边界）与 "
+                     "numpy method='weibull' 全部吻合到 ~1e-14；"
+                     "20 个 case 的 220 个分位数值全部吻合。"),
+        "impact": [
+            "黄金 expected 与 default / classic 两套 PNG 基线因此合法重刷。",
+            "3 个 case（near_constant / no_spec / real_X8_Y6）的 FD 分箱数 -1。",
+            "箱线图中位数与 Tukey 围栏随 Q1/Q3 同步变化。",
+        ],
+        "rationale": [
+            "JMP 与 Minitab 都用 Type 6（绘图位置 k/(n+1)），本项目对齐目标就是"
+            "这两个软件，跟随其口径而不是跟随 numpy 默认值。",
+            "此前 Type 7 从未与任何外部软件对照过，属自洽快照而非权威。",
+        ],
+        "verification": ("expected/<id>.json['jmp_reference']['quantiles'] "
+                         "保存真实 JMP 值，verify_golden.py 逐点比对。"),
+    },
+    {
         "id": "g1_g2_small_n",
         "decided": "2026-11-27",
         "question": "n<5 时偏度/峰度采用哪种口径？",
@@ -309,6 +357,11 @@ DECISIONS = [
                                "不改统计核心。"),
         "verification": ("verify_golden.py 将该差异分类为 KNOWN_BOUNDARY "
                          "(已接受的口径差异)，--strict 仍可强制视为失败。"),
+        "note_2026_11_30": ("本决策只涉及 G1/G2，至今未被推翻：Skew / Kurt 在 "
+                            "316 单元基准上逐字节未变。但同日 "
+                            "decisions['quantile_type6'] 改变了 Q1/Q3，"
+                            "tests/baseline_summary.csv 因此重生成 —— "
+                            "『不改任何已验收输出』对这**两列**已被有意豁免。"),
     },
     {
         "id": "scipy_runtime_packaging",
@@ -345,14 +398,29 @@ def build_manifest() -> dict:
         "authority": {
             "primary": ("scipy 1.18.x - independent, open-source reference "
                         "implementations in pmj/stats/scipy_ref.py"),
-            "jmp_minitab": ("NOT AVAILABLE: no licensed JMP / Minitab output "
-                            "was used. jmp_reference / minitab_reference are "
-                            "null in every expected file and must be filled "
-                            "from the real software before it can be called "
-                            "a JMP/Minitab cross-check."),
-            "quantile_convention": ("numpy percentile (linear) with min/max at "
-                                   "0%/100% - a CONVENTION SNAPSHOT, not an "
-                                   "external authority."),
+            "jmp_minitab": (
+                "COLUMN-LEVEL VALUES VERIFIED against licensed "
+                "JMP Pro 16.1.0 (headless command-line batch JSL, "
+                "2026-11-30): n / mean / sd / min / max / median / skewness / "
+                "kurtosis and all eleven report percentiles for all "
+                "20 cases, embedded in expected/<id>.json['jmp_reference']. "
+                "The CSVs handed to JMP were re-verified value-identical to "
+                "cases/<id>.csv. Platform-level JMP values (N Items, "
+                "-2LogLikelihood, AIC/AICc/BIC, fitted distribution "
+                "parameters, Ppk, capability histogram) and every Minitab "
+                "value are still PENDING: JMP's command-line mode does not "
+                "render reports, so the report object model those numbers "
+                "live in cannot be read."),
+            "quantile_convention": (
+                "Type 6 (Weibull, plotting position p_k = k/(n+1)), numpy "
+                "percentile(method='weibull'), with 0% / 100% clamped to "
+                "min / max. EXTERNALLY VERIFIED: this is JMP's convention, "
+                "confirmed point-for-point against the real JMP 16 quantile "
+                "report (all eleven percentiles, including the 0%/100% "
+                "boundaries, agree to ~1e-14). Minitab uses the same Type 6 "
+                "convention. The previous numpy 'linear' (Type 7) default was "
+                "a self-consistent snapshot with no external backing and was "
+                "replaced on 2026-11-30."),
         },
         "tolerances": {
             "absolute": 1e-8,
@@ -375,14 +443,21 @@ def build_manifest() -> dict:
             "distribution_fit.*": "SCIPY_AUTHORITATIVE (MLE + AIC/AICc)",
             "capability_extra.*": "SCIPY_AUTHORITATIVE (closed-form)",
             "control_chart.*": "SCIPY_AUTHORITATIVE (gamma / numerical integration)",
-            "quantiles.*": "CONVENTION_SNAPSHOT (JMP/Minitab pending)",
+            "quantiles.*": ("JMP_VERIFIED - Type 6 (Weibull), matches real "
+                            "JMP 16 point-for-point"),
             "histogram_fd_bins": "CONVENTION_SNAPSHOT (FD + 6..24 clamp)",
             "implementation_snapshot.*": "IMPLEMENTATION_SNAPSHOT (regression guard)",
-            "jmp_reference / minitab_reference": "PENDING (null)",
+            "jmp_reference": ("JMP_VERIFIED (column level) - real JMP Pro "
+                              "16.1.0 values for descriptives + quantiles"),
+            "minitab_reference": "PENDING (null)",
+            "platform_level_jmp": ("PENDING - N Items / -2LogLikelihood / "
+                                   "AIC / fitted params / Ppk need the JMP "
+                                   "report object model, unreadable headless"),
         },
         "verify_scope": {
             "compared_now": ["quantiles", "descriptives", "qq", "t_dist",
-                             "histogram_fd_bins", "implementation_snapshot"],
+                             "histogram_fd_bins", "implementation_snapshot",
+                             "jmp_reference"],
             "reference_only": ["normality", "distribution_fit",
                                "capability_extra", "control_chart"],
             "reference_only_reason": ("Phase 1/2 features are not implemented "

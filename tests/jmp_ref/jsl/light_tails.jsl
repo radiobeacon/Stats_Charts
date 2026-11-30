@@ -1,0 +1,23 @@
+Names Default To Here( 1 );
+d = "E:/AI_Dev/PMJ-JMP/tests/jmp_ref/jmpout/";
+dt = Open( "E:/AI_Dev/PMJ-JMP/tests/jmp_ref/norm/light_tails.csv" );
+v = dt:v << Get Values;
+n = N Row( v );
+m = Mean( v );
+sd = Std Dev( v );
+s = "n=" || Char( n ) || "|mean=" || Char( m ) || "|sd=" || Char( sd );
+s ||= "|min=" || Char( Min( v ) ) || "|max=" || Char( Max( v ) );
+s ||= "|median=" || Char( Quantile( 0.5, v ) );
+m2 = Mean( (v - m) ^ 2 );
+m3 = Mean( (v - m) ^ 3 );
+g1 = m3 / (m2 ^ 1.5);
+sk = Sqrt( n * (n - 1) ) / (n - 2) * g1;
+s ||= "|skew=" || Char( sk );
+s ||= "|skew_raw_g1=" || Char( g1 );
+ps = {0, 0.5, 2.5, 10, 25, 50, 75, 90, 97.5, 99.5, 100};
+For( i = 1, i <= N Items( ps ), i++,
+    s ||= "|q" || Char( ps[i] ) || "=" || Char( Quantile( ps[i] / 100, v ) );
+);
+Save Text File( d || "light_tails.txt", s );
+Save Text File( d || "DONE.txt", "ok" );
+Quit();

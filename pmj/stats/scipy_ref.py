@@ -95,21 +95,18 @@ def score_positions(n: int) -> dict[str, list[float]]:
 # Quantiles and descriptives
 # --------------------------------------------------------------------------
 def quantiles(v: np.ndarray, pcts=QUANTILE_PCTS) -> dict[str, float]:
-    """Current convention: endpoints are min/max, interior uses linear interp.
+    """Type 6 (Weibull, p_k = k/(n+1)) quantiles - the JMP/Minitab convention.
 
-    NOTE: this is a *convention snapshot*, not a scipy-authoritative value.
-    JMP uses a weighted-average interpolation and Minitab differs slightly at
-    extreme percentiles; those values must be filled in from the real software.
+    ``np.percentile(..., method="weibull")`` reproduces JMP's interpolation
+    point-for-point at every report percentile and clamps 0% / 100% to the
+    sample min/max. This was confirmed against real JMP 16 output
+    (tests/jmp_ref); the previous numpy "linear" (Type 7) axis only agreed at
+    the median. Kept as an independent numpy re-derivation (not imported from
+    the dependency-free core) so a divergence here flags a real bug.
     """
     out: dict[str, float] = {}
     for p in pcts:
-        key = f"{p:g}"
-        if p == 0:
-            out[key] = float(np.min(v))
-        elif p == 100:
-            out[key] = float(np.max(v))
-        else:
-            out[key] = float(np.percentile(v, p))
+        out[f"{p:g}"] = float(np.percentile(v, p, method="weibull"))
     return out
 
 
@@ -117,7 +114,7 @@ def histogram_fd_bins(v: np.ndarray) -> int:
     """Freedman-Diaconis bin count with the 6..24 clamp used by the report."""
     n = int(v.size)
     span = float(np.max(v) - np.min(v))
-    q1, q3 = np.percentile(v, [25, 75])
+    q1, q3 = np.percentile(v, [25, 75], method="weibull")
     iqr = float(q3 - q1)
     if iqr > 0:
         fd = 2.0 * iqr / n ** (1.0 / 3.0)
@@ -148,7 +145,7 @@ def descriptives(v: np.ndarray, lsl: float | None = None,
         ci_lo, ci_hi = mean - tq * se, mean + tq * se
     else:
         ci_lo = ci_hi = float("nan")
-    q1, med, q3 = np.percentile(v, [25, 50, 75])
+    q1, med, q3 = np.percentile(v, [25, 50, 75], method="weibull")
 
     # scipy's bias=False matches JMP's sample-corrected G1 / G2 for n>=5.
     # Near-constant samples trigger a precision-loss RuntimeWarning; the
