@@ -308,8 +308,9 @@ def run_gui(initial=None) -> None:
 
     card_check(c_out, "自动在源文件旁建 dist_out 目录", var_auto_out)
     card_check(c_out, "批量时输出 summary.csv 汇总表", var_summary_csv)
-    card_check(c_out, "扩展报表：箱线图 / CDF / AD / Pp·Ppk", var_extras)
-    tk.Label(c_out, text="关闭则回到经典 3 图型；扩展项需要 scipy（交付 exe 已内置）",
+    card_check(c_out, "扩展报表：箱线图 / CDF / 概率图 / Fit All", var_extras)
+    tk.Label(c_out, text="含 AD 正态性与 Pp·Ppk 行；关闭则回到经典 3 图型。"
+                         "扩展项需要 scipy（交付 exe 已内置）",
              bg=CARD, fg=MUT, font=(ui_font, 8), anchor="w", wraplength=352,
              justify="left").pack(fill="x")
 

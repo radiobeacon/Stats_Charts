@@ -48,6 +48,13 @@ def test_parse_extras():
         parse_extras("nope")
 
 
+def test_feature_order_is_six_features():
+    """Phase 1 completion added probability plot + Fit All rows."""
+    assert FEATURE_ORDER == ("boxplot", "cdf", "probability", "ad_p",
+                             "ppk", "fit_all")
+    assert DEFAULT_EXTRAS == FEATURE_ORDER
+
+
 def test_default_is_all_features_on():
     assert DEFAULT_EXTRAS == FEATURE_ORDER
     assert resolve_extras() == FEATURE_ORDER
@@ -60,10 +67,16 @@ def test_default_is_all_features_on():
 def test_toggles_resolve_to_registered_plots():
     assert get_plot("outlier_boxplot").id == "outlier_boxplot"
     assert get_plot("empirical_cdf").id == "empirical_cdf"
-    plots, rows = resolve_toggles(
+    assert get_plot("probability_plot").id == "probability_plot"
+    plots, rows = resolve_toggles(DIST_REPORT, FEATURE_ORDER)
+    assert plots == ["outlier_boxplot", "empirical_cdf", "probability_plot"]
+    # Row features are decoupled from toggle names on purpose: the probability
+    # toggle is a *plot*, the fit_all toggle carries the table rows.
+    assert rows == ["ad_p", "ppk", "prob_fit", "fit_compare"]
+    plots2, rows2 = resolve_toggles(
         DIST_REPORT, ("boxplot", "cdf", "ad_p", "ppk"))
-    assert plots == ["outlier_boxplot", "empirical_cdf"]
-    assert rows == ["ad_p", "ppk"]
+    assert plots2 == ["outlier_boxplot", "empirical_cdf"]
+    assert rows2 == ["ad_p", "ppk"]
     with pytest.raises(ValueError):
         resolve_toggles(DIST_REPORT, ("nope",))
 
@@ -96,8 +109,13 @@ def test_default_differs_from_classic():
         _sha(CSV, lsl=40.0, usl=65.0, extras="")
 
 
-def test_default_figure_has_four_left_column_rows():
-    """Default = 4 left-column plots + stats panel; classic = 2 + panel."""
+def test_default_figure_axis_counts():
+    """Default = 3 extra plots + 2 core plots + panel (+ residual strip).
+
+    The probability plot draws its residual strip inside its own grid cell via
+    ``make_axes_locatable``, so it contributes two axes. ``extras=""`` must
+    stay at the classic three.
+    """
     pytest.importorskip("scipy", reason="default report needs scipy")
     import matplotlib
     matplotlib.use("Agg")
@@ -108,11 +126,118 @@ def test_default_figure_has_four_left_column_rows():
     ds = load_dataset(str(CSV))
     st = compute_stats(ds.values, 40.0, 65.0)
     try:
-        assert len(build_figure(ds, st).axes) == 5
+        assert len(build_figure(ds, st).axes) == 7
         assert len(build_figure(ds, st, extras="").axes) == 3
         assert len(build_figure(ds, st, extras="boxplot").axes) == 4
+        assert len(build_figure(ds, st, extras="probability").axes) == 5
     finally:
         plt.close("all")
+
+
+def test_probability_plot_uses_normal_score_axis():
+    """The fit must be a straight line: x is a z axis, ticks are percentiles."""
+    pytest.importorskip("scipy", reason="optional features need scipy")
+    import numpy as np
+    from statistics import NormalDist
+
+    from pmj.data.reader import load_dataset
+    from pmj.stats import inference as inf
+    from pmj.stats.descriptives import compute_stats
+
+    ds = load_dataset(str(CSV))
+    st = compute_stats(ds.values, 40.0, 65.0)
+    d = inf.probability_plot_data(ds.values)
+
+    nd = NormalDist()
+    z = np.asarray(d["x_data"])
+    p = np.asarray(d["plotting_positions"])
+    assert z.shape == p.shape
+    assert np.allclose(z, [nd.inv_cdf(float(x)) for x in p], atol=1e-9)
+    assert np.array_equal(d["tick_p"], [1, 5, 10, 25, 50, 75, 90, 95, 99])
+    assert np.allclose(d["tick_z"], [nd.inv_cdf(x / 100.0) for x in d["tick_p"]])
+
+    # A quantile function plotted against its own scores is linear for Normal.
+    assert d["best"] == "normal"
+    xg, yg = np.asarray(d["x"]), np.asarray(d["y"])
+    coef = np.polyfit(xg, yg, 1)
+    assert np.max(np.abs(np.polyval(coef, xg) - yg)) < 1e-8
+    # Band brackets the fit and is widest in the tails.
+    assert np.all(d["lo"] <= d["y"] + 1e-12) and np.all(d["hi"] >= d["y"] - 1e-12)
+    assert d["lo"][0] < d["lo"][xg.size // 2] and d["hi"][-1] > d["hi"][xg.size // 2]
+
+
+def test_fit_all_rows_rank_by_aicc():
+    pytest.importorskip("scipy", reason="optional features need scipy")
+    from pmj.data.reader import load_dataset
+    from pmj.reports.extras import compute_extra_rows
+    from pmj.reports.layout import build_context
+    from pmj.stats.descriptives import compute_stats
+
+    ds = load_dataset(str(CSV))
+    st = compute_stats(ds.values, 40.0, 65.0)
+    rows = compute_extra_rows(["prob_fit", "fit_compare"], build_context(ds, st))
+    d = {r[1]: r[2] for r in rows}
+    assert rows[0][1] == "Extended Statistics"
+    assert d["Best Fit (AICc)"] in ("Normal", "LogNormal", "Weibull", "Gamma",
+                                   "Exponential")
+    assert "-2LogLike" in d and "AICc" in d and "Weibull α / β" in d
+    # Competitor rows are indented, listed in ascending AICc, and the best fit
+    # is not repeated among them.
+    best = d["Best Fit (AICc)"]
+    comp = [(float(v), k) for k, v in d.items()
+            if k.startswith("  ") and k.endswith(" AICc")]
+    assert comp == sorted(comp)
+    assert all(not k.strip().startswith(best) for _s, k in comp)
+
+
+def test_probability_plot_fits_are_cached():
+    """Rows and plot must share one MLE run (the memo returns one object)."""
+    pytest.importorskip("scipy", reason="optional features need scipy")
+    import numpy as np
+
+    from pmj.data.reader import load_dataset
+    from pmj.stats import inference as inf
+
+    vals = np.asarray(load_dataset(str(CSV)).values, dtype=float)
+    assert inf.probability_plot_data(vals) is inf.probability_plot_data(vals)
+    assert inf.fit_all_cached(vals) is inf.fit_all_cached(vals)
+
+
+def test_ppk_rows_follow_spec_presence():
+    """No spec limits -> no Pp/Ppk rows (same rule as Cp/Cpk above)."""
+    pytest.importorskip("scipy", reason="optional features need scipy")
+    from pmj.data.reader import load_dataset
+    from pmj.reports.extras import compute_extra_rows
+    from pmj.reports.layout import build_context
+    from pmj.stats.descriptives import compute_stats
+
+    ds = load_dataset(str(CSV))
+    with_spec = compute_extra_rows(["ppk"], build_context(ds, compute_stats(ds.values, 40.0, 65.0)))
+    without = compute_extra_rows(["ppk"], build_context(ds, compute_stats(ds.values, None, None)))
+    assert "Pp (overall)" in [r[1] for r in with_spec]
+    assert "Pp (overall)" not in [r[1] for r in without]
+    assert [r[1] for r in without] == ["Extended Statistics"]
+
+
+def test_extras_grid_flows_to_two_columns():
+    """>=5 plots -> two columns; the odd tail spans the plot columns only."""
+    from pmj.reports.layout import _extras_cells, _extras_grid
+
+    nrow, ncol, ratios = _extras_grid(2 + 3)
+    assert (nrow, ncol) == (3, 2) and ratios == (1.31, 1.31, 1.0)
+    cells = _extras_cells(["outlier_boxplot", "empirical_cdf",
+                           "probability_plot"], ncol)
+    assert [c.plot for c in cells] == [
+        "histogram", "normal_quantile", "outlier_boxplot", "empirical_cdf",
+        "probability_plot"]
+    assert [c.pos for c in cells[:4]] == [(0, 0), (0, 1), (1, 0), (1, 1)]
+    row, col = cells[-1].pos
+    assert row == 2 and col == slice(0, 2), \
+        "the tail chart must not reach into the stats column"
+
+    # A single-column extras set keeps the original stacked layout.
+    nrow1, ncol1, ratios1 = _extras_grid(2 + 1)
+    assert (nrow1, ncol1) == (3, 1) and ratios1 == (2.62, 1.0)
 
 
 def test_missing_scipy_falls_back_to_classic(monkeypatch, capsys):

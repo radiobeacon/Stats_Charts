@@ -11,7 +11,7 @@ from __future__ import annotations
 from ..core.theme import LABELS
 from .rows import Row, fmt
 
-FEATURE_ORDER = ("boxplot", "cdf", "ad_p", "ppk")
+FEATURE_ORDER = ("boxplot", "cdf", "probability", "ad_p", "ppk", "fit_all")
 # User-facing default. The shipped exe bundles scipy, so all four features
 # are live; on a bare interpreter render() falls back if scipy is missing.
 DEFAULT_EXTRAS = FEATURE_ORDER
@@ -80,17 +80,138 @@ def compute_extra_rows(features, ctx) -> list[Row]:
 
     inf.require_scipy()
     rows: list[Row] = [("H", LABELS["extended"], "")]
+    ex = LABELS["rows_ext"]
 
     if "ad_p" in features:
         nt = inf.normality(ctx.values)
-        rows.append(("R", LABELS["rows_ext"]["AD_A2"],
-                     fmt(nt.get("anderson_A2"), 4)))
-        rows.append(("R", LABELS["rows_ext"]["AD_p"],
-                     fmt(nt.get("anderson_p_table"), 4)))
+        rows.append(("R", ex["AD_A2"], fmt(nt.get("anderson_A2"), 4)))
+        rows.append(("R", ex["AD_p"], fmt(nt.get("anderson_p_table"), 4)))
 
     if "ppk" in features:
-        cap = inf.capability(ctx.values, ctx.stats.lsl, ctx.stats.usl)
-        rows.append(("R", LABELS["rows_ext"]["Pp"], fmt(cap.get("pp"), 3)))
-        rows.append(("R", LABELS["rows_ext"]["Ppk"], fmt(cap.get("ppk"), 3)))
+        # Same rule as Cp/Cpk in Summary Statistics: with no spec limits there
+        # is nothing to assess, so the panel does not carry two NaN rows.
+        has_spec = (ctx.stats.lsl is not None or ctx.stats.usl is not None)
+        if has_spec:
+            cap = inf.capability(ctx.values, ctx.stats.lsl, ctx.stats.usl)
+            rows.append(("R", ex["Pp"], fmt(cap.get("pp"), 3)))
+            rows.append(("R", ex["Ppk"], fmt(cap.get("ppk"), 3)))
+
+    if "prob_fit" in features:
+        # Same memoised call the probability plot makes - no extra MLE work.
+        data = inf.probability_plot_data(ctx.values)
+        info = data.get("info") or {}
+        rows.append(("R", ex["Prob_Mean"], fmt(info.get("mean"), 4)))
+        rows.append(("R", ex["Prob_Sd"], fmt(info.get("sd"), 4)))
+        rows.append(("R", ex["Prob_CI"], _sd_ci_text(ctx, data)))
+
+    if "fit_compare" in features:
+        rows.extend(_fit_all_rows(inf, ctx))
 
     return rows
+
+
+def _sd_ci_text(ctx, data) -> str:
+    """Model-based Std Dev with its 95% CI; delta method for non-normal fits.
+
+    For the Normal fit this is exactly the classic chi-square interval on the
+    sample sd (already in Summary Statistics) - recomputed here so the
+    probability-plot block reads standalone. For a 2-parameter skewed fit the
+    sd is a function of the MLEs, so the interval comes from the delta method
+    on the same information matrix the plot's band uses. ``inf`` is imported
+    by the caller's scope; both branches degrade to NaN text.
+    """
+    from ..stats import inference as inf
+
+    best = data.get("best")
+    info = data.get("info") or {}
+    fitted_sd = info.get("sd")
+    if not best:
+        return LABELS["prob_undetermined"]
+    if best == "normal":
+        iv = inf.intervals(ctx.values, conf=0.95)
+        sd_iv = iv["sd_ci"]
+        return f"{fmt(sd_iv['lower'])} ~ {fmt(sd_iv['upper'])}"
+    se = _fitted_sd_se(inf, ctx.values, best, info.get("params") or [])
+    if se is None or fitted_sd is None:
+        return fmt(fitted_sd, 4)
+    return f"{fmt(fitted_sd - 1.96 * se)} ~ {fmt(fitted_sd + 1.96 * se)}"
+
+
+def _fitted_sd_se(inf, values, best, theta):
+    """Delta-method se of the fitted distribution's sd (None if undefined)."""
+    import numpy as np
+
+    try:
+        st = inf._stats()
+        dist = getattr(st, inf._DIST_ATTR[best])
+        th = np.asarray(theta, dtype=float)
+        if th.size == 0 or not np.all(np.isfinite(th)):
+            return None
+
+        def sd_of(t):
+            s = dist.std(*t)
+            s = float(s)
+            return s if np.isfinite(s) else 0.0
+
+        from scipy import optimize
+
+        def nll(t):
+            try:
+                ll = float(np.sum(dist.logpdf(np.asarray(values, dtype=float), *t)))
+            except Exception:
+                return 1e12
+            return -ll if np.isfinite(ll) else 1e12
+
+        k = th.size
+        h = np.maximum(np.abs(th) * 1e-4, 1e-6)
+        hess = np.empty((k, k))
+        for i in range(k):
+            for j in range(i, k):
+                ei = np.zeros(k); ei[i] = h[i]
+                ej = np.zeros(k); ej[j] = h[j]
+                hess[i, j] = hess[j, i] = (
+                    nll(th + ei + ej) - nll(th + ei - ej)
+                    - nll(th - ei + ej) + nll(th - ei - ej)) / (4 * h[i] * h[j])
+        cov = np.linalg.pinv(hess)
+        g = np.empty(k)
+        for i in range(k):
+            ei = np.zeros(k); ei[i] = max(abs(th[i]) * 1e-4, 1e-7)
+            g[i] = (sd_of(th + ei) - sd_of(th - ei)) / (2 * ei[i])
+        var = float(g @ cov @ g)
+        return np.sqrt(var) if np.isfinite(var) and var >= 0 else None
+    except Exception:
+        return None
+
+
+def _fit_all_rows(inf, ctx) -> list[Row]:
+    """Distribution comparison block, ranked by AICc (JMP 'Fit All')."""
+    ex = LABELS["rows_ext"]
+    names = LABELS["fit_names"]
+    fits = inf.fit_all_cached(ctx.values)
+    best = fits.get("_best_aicc")
+
+    scored = sorted(
+        ((e.get("aicc") if e.get("aicc") is not None else e.get("aic"), name)
+         for name, e in fits.items()
+         if name != "_best_aicc" and e.get("aic") is not None),
+        key=lambda t: t[0])
+
+    out: list[Row] = []
+    out.append(("R", ex["BestFit"],
+                names.get(best, LABELS["prob_undetermined"])))
+    if best:
+        entry = fits[best]
+        ll = entry.get("loglik")
+        out.append(("R", ex["M2LogLike"],
+                    fmt(-2.0 * ll, 2) if ll is not None else LABELS["nan"]))
+        out.append(("R", ex["AICc"], fmt(entry.get("aicc"), 2)))
+    for _score, name in scored:
+        if name == best:
+            continue
+        out.append(("R", f"  {names.get(name, name)} AICc",
+                    fmt(fits[name].get("aicc"), 2)))
+    wb = fits.get("weibull_2p") or {}
+    if wb.get("jmp_alpha") is not None:
+        out.append(("R", ex["Weibull"],
+                    f"{wb['jmp_alpha']:.3f} / {wb['jmp_beta']:.3f}"))
+    return out

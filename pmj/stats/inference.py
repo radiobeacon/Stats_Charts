@@ -30,8 +30,10 @@ Known limits (do not silently "fix" these without a JMP/Minitab reference):
 """
 from __future__ import annotations
 
+import hashlib
 import importlib
 import math
+from collections import OrderedDict
 
 import numpy as np
 
@@ -95,6 +97,38 @@ def fit_all(values) -> dict:
     return _ref().distribution_fit(_as_array(values))
 
 
+# --------------------------------------------------------------------------
+# fit_all memo
+# --------------------------------------------------------------------------
+# scipy's dist.fit() runs Nelder-Mead on 5 distributions, ~0.6 s per sample.
+# The probability plot and the "Fit All" table rows need the *same* result for
+# one unit, so without a memo a default report pays that cost twice (and batch
+# mode re-enters build_figure per file). The key is the sample's raw float64
+# bytes, so it cannot collide across units; the LRU stays tiny on purpose -
+# batch mode touches hundreds of units and only repeats within one render().
+_FIT_CACHE: "OrderedDict[bytes, dict]" = OrderedDict()
+_FIT_CACHE_MAX = 4
+
+
+def fit_all_cached(values) -> dict:
+    """``fit_all`` with a small LRU on the sample's exact bytes.
+
+    Returns the same object for repeated calls on an unchanged sample. Callers
+    must treat the result as read-only (the report layer only reads it).
+    """
+    v = _as_array(values)
+    key = np.ascontiguousarray(v).tobytes()
+    hit = _FIT_CACHE.get(key)
+    if hit is not None:
+        _FIT_CACHE.move_to_end(key)
+        return hit
+    res = _ref().distribution_fit(v)
+    _FIT_CACHE[key] = res
+    while len(_FIT_CACHE) > _FIT_CACHE_MAX:
+        _FIT_CACHE.popitem(last=False)
+    return res
+
+
 def control_limits(values) -> dict:
     """I-MR limits and c4/d2 constants (Phase 2 SPC landing zone)."""
     return _ref().control_chart(_as_array(values))
@@ -140,6 +174,163 @@ def capability(values, lsl=None, usl=None) -> dict:
                  "indices Pp/Ppk. Both are provided here so Phase 1 can "
                  "choose without recomputing."),
     }
+
+
+# --------------------------------------------------------------------------
+# Probability plot (JMP / Minitab "Individual Distribution Identification")
+# --------------------------------------------------------------------------
+_FIT_LABEL = {
+    "normal": "Normal", "lognormal": "LogNormal", "weibull_2p": "Weibull",
+    "gamma_2p": "Gamma", "exponential_1p": "Exponential",
+}
+_FIT_ORDER = ("normal", "lognormal", "weibull_2p", "gamma_2p",
+              "exponential_1p")
+# maps fit keys onto scipy.stats attribute names
+_DIST_ATTR = {
+    "normal": "norm", "lognormal": "lognorm", "weibull_2p": "weibull_min",
+    "gamma_2p": "gamma", "exponential_1p": "expon",
+}
+
+
+_PLOT_CACHE: "OrderedDict[bytes, dict]" = OrderedDict()
+
+
+def probability_plot_data(values, *, conf: float = 0.95,
+                          grid: int = 200) -> dict:
+    """Memoised wrapper around :func:`_probability_plot`.
+
+    A default report asks for this twice (the plot and the table rows) and the
+    numerical Hessian below is not free, so results are cached on the sample
+    bytes with ``conf`` / ``grid`` folded into the key. SHA-1 keeps the key
+    small; the cached value is read-only for callers.
+    """
+    v = _as_array(values)
+    key = hashlib.sha1(np.ascontiguousarray(v).tobytes()).digest()
+    key += f"|{conf}|{grid}".encode()
+    hit = _PLOT_CACHE.get(key)
+    if hit is not None:
+        _PLOT_CACHE.move_to_end(key)
+        return hit
+    res = _probability_plot(v, conf=conf, grid=grid)
+    _PLOT_CACHE[key] = res
+    while len(_PLOT_CACHE) > _FIT_CACHE_MAX:
+        _PLOT_CACHE.popitem(last=False)
+    return res
+
+
+def _probability_plot(v, *, conf: float = 0.95, grid: int = 200) -> dict:
+    """Probability plot data for the AICc-best distribution.
+
+    All x arrays are returned on the **standard normal score axis** (``z``),
+    not on a linear percentile axis: that is what makes the fitted quantile
+    function a straight line, matching JMP / Minitab probability plots. The
+    plotting layer keeps a list of percentile tick positions (``tick_z`` /
+    ``tick_p``) and labels them as percentages, so no scipy is needed there.
+
+    Band construction (documented, not JMP-identical):
+      delta method on the MLE, ``se(Q(p)) = sqrt(g' Σ g)`` with
+      ``g = dQ/dθ`` by central differences and ``Σ`` the inverse numerical
+      observed Fisher information (BFGS Hessian from ``scipy.optimize``).
+      This carries **parameter uncertainty only** - it excludes the
+      order-statistic term ``p(1-p)/n`` that JMP's band also includes, so it
+      is slightly narrower than JMP's. Do not present it as a JMP match
+      until a real JMP reference exists.
+    """
+    st = _stats()
+    n = int(v.size)
+    sv = np.sort(v)
+    pplot = (np.arange(1, n + 1) - 0.5) / n          # Hazen plotting positions
+    zplot = st.norm.ppf(pplot)
+
+    fits = fit_all_cached(v)
+    best = fits.get("_best_aicc")
+    tick_p = (1.0, 5.0, 10.0, 25.0, 50.0, 75.0, 90.0, 95.0, 99.0)
+    tick_z = st.norm.ppf(np.asarray(tick_p) / 100.0)
+    out = {"n": n, "conf": conf, "sorted": sv, "x_data": zplot,
+           "plotting_positions": pplot,
+           "tick_p": np.asarray(tick_p), "tick_z": tick_z,
+           "best": best, "best_label": _FIT_LABEL.get(best, ""),
+           "fits": fits, "x": None, "y": None, "lo": None, "hi": None,
+           "resid_x": None, "resid": None, "info": None, "reason": None}
+    if best is None:
+        out["reason"] = "no distribution could be fitted (constant sample)"
+        return out
+
+    entry = fits[best]
+    from scipy import optimize
+
+    dist = getattr(st, _DIST_ATTR[best])
+    theta = np.asarray(entry["params"], dtype=float)
+
+    def nll(t):
+        try:
+            ll = np.sum(dist.logpdf(v, *t))
+        except Exception:
+            return 1e12
+        return -float(ll) if math.isfinite(ll) else 1e12
+
+    # Observed information by central differences on the negative log-lik.
+    k = theta.size
+    h = np.maximum(np.abs(theta) * 1e-4, 1e-6)
+    hess = np.empty((k, k))
+    f0 = nll(theta)
+    for i in range(k):
+        for j in range(i, k):
+            ei = np.zeros(k); ei[i] = h[i]
+            ej = np.zeros(k); ej[j] = h[j]
+            fpp = nll(theta + ei + ej)
+            fpm = nll(theta + ei - ej)
+            fmp = nll(theta - ei + ej)
+            fmm = nll(theta - ei - ej)
+            hess[i, j] = hess[j, i] = (fpp - fpm - fmp + fmm) / (4 * h[i] * h[j])
+    try:
+        cov = np.linalg.pinv(hess)
+        cov = (cov + cov.T) / 2.0
+        if not np.all(np.isfinite(cov)) or np.any(np.diag(cov) <= 0):
+            raise np.linalg.LinAlgError("non-positive information")
+    except Exception:
+        out["reason"] = "confidence band undefined (singular information matrix)"
+        cov = None
+
+    zq = float(st.norm.ppf((1.0 + conf) / 2.0))
+    lo_p, hi_p = 0.5 / max(n, 1) * 0.98, 1.0 - 0.5 / max(n, 1) * 0.98
+    xg = np.linspace(lo_p, hi_p, grid)
+
+    def quantile(t, p):
+        return np.asarray(dist.ppf(p, *t), dtype=float)
+
+    y = quantile(theta, xg)
+    if cov is not None:
+        g = np.empty((xg.size, k))
+        for i in range(k):
+            ei = np.zeros(k); ei[i] = max(abs(theta[i]) * 1e-4, 1e-7)
+            g[:, i] = (quantile(theta + ei, xg) -
+                       quantile(theta - ei, xg)) / (2 * ei[i])
+        var = np.einsum("ij,jk,ik->i", g, cov, g)
+        se = np.sqrt(np.maximum(var, 0.0))
+        lo, hi = y - zq * se, y + zq * se
+    else:
+        lo = hi = y
+
+    # Residuals = observed minus fitted quantile, in data units.
+    res = sv - quantile(theta, pplot)
+
+    # Fitted distribution's own mean / sd (model-based, not the sample's).
+    try:
+        f_mean = float(dist.mean(*theta))
+        f_sd = float(dist.std(*theta))
+    except Exception:
+        f_mean = f_sd = float("nan")
+
+    out.update(x=st.norm.ppf(xg), y=y, lo=lo, hi=hi, resid_x=zplot,
+               resid=res,
+               info={"aicc": entry.get("aicc"), "aic": entry.get("aic"),
+                     "loglik": entry.get("loglik"), "k": entry.get("k"),
+                     "m2loglik": (-2.0 * entry["loglik"]
+                                  if entry.get("loglik") is not None else None),
+                     "mean": f_mean, "sd": f_sd,
+                     "params": [float(t) for t in theta]})
+    return out
 
 
 # --------------------------------------------------------------------------

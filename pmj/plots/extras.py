@@ -59,6 +59,122 @@ def outlier_boxplot(ax, ctx) -> PlotResult:
     return PlotResult("outlier_boxplot", {"n_outliers": n_out})
 
 
+def _style_axes(ax, ctx, title, xlabel=None, ylabel=None, labelsize=9.0):
+    ax.set_title(title, fontsize=10.6, color=C["ink"], loc="left", pad=4)
+    if xlabel:
+        ax.set_xlabel(xlabel, fontsize=9.6, color=C["ink"])
+    else:
+        ax.tick_params(axis="x", labelbottom=False)
+    if ylabel:
+        ax.set_ylabel(ylabel, fontsize=9.6, color=C["ink"])
+    ax.grid(color=C["grid"], lw=0.7, ls="-", zorder=0)
+    ax.set_axisbelow(True)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    ax.spines["left"].set_color(C["spine"])
+    ax.spines["bottom"].set_color(C["spine"])
+    ax.tick_params(labelsize=labelsize, colors=C["ink"], length=3)
+
+
+@register("probability_plot", needs=("y",),
+          tags=("distribution", "jmp", "minitab", "phase1"))
+def probability_plot(ax, ctx) -> PlotResult:
+    """JMP-style probability plot of the AICc-best distribution + residuals.
+
+    Main axes: data vs a **standard normal score** position axis whose ticks
+    are labelled with percentiles - that is what turns the fitted quantile
+    function into a straight line, as in JMP / Minitab. A 95% confidence band
+    surrounds the fit and spec limits are horizontal reference lines. Lower
+    sub-axes: standardized residuals with a zero reference and +/-2 sentinels.
+
+    scipy is imported lazily through ``inference`` so importing this module
+    keeps the classic report's dependency-free import chain intact.
+    """
+    from matplotlib.ticker import FixedLocator
+
+    from ..stats import inference as inf  # lazy on purpose
+
+    data = inf.probability_plot_data(ctx.values)
+    best = data["best"]
+
+    if not best:
+        # Degenerate sample (constant): no fit, so show why instead of axes.
+        _style_axes(ax, ctx, LABELS["prob_title"], ylabel=LABELS["qq_y"])
+        ax.text(0.5, 0.5, data.get("reason") or LABELS["prob_undetermined"],
+                transform=ax.transAxes, ha="center", va="center",
+                fontsize=9.5, color=C["subtitle"])
+        ax.set_xlim(-3, 3)
+        # ctx limits are padded, so they stay valid even for a constant sample.
+        ax.set_ylim(ctx.lo_lim, ctx.hi_lim)
+        return PlotResult("probability_plot", {"best": None})
+
+    zg, zplot = np.asarray(data["x"]), np.asarray(data["x_data"])
+    ax.fill_between(zg, data["lo"], data["hi"], color=C["pts"],
+                    alpha=0.15, lw=0, zorder=1,
+                    label=LABELS["prob_band"])
+    ax.plot(zg, data["y"], color=C["fit"], lw=1.6, zorder=3,
+            label=data["best_label"] or LABELS["prob_undetermined"])
+    ax.plot(zplot, data["sorted"], "o",
+            ms=3.0, mfc=C["pts"], mec="white", mew=0.35, alpha=0.95,
+            zorder=4, label=LABELS["prob_data"])
+
+    # Data on y, normal scores on x; residuals share the x axis below.
+    ylo = min(float(np.min(data["lo"])), float(data["sorted"].min()))
+    yhi = max(float(np.max(data["hi"])), float(data["sorted"].max()))
+    yspan = yhi - ylo if yhi > ylo else max(abs(yhi) * 0.02, 0.1)
+    xlo, xhi = min(zg.min(), zplot.min()), max(zg.max(), zplot.max())
+    xspan = xhi - xlo if xhi > xlo else 1.0
+    ax.set_xlim(xlo - xspan * 0.03, xhi + xspan * 0.03)
+    ax.set_ylim(ylo - yspan * 0.05, yhi + yspan * 0.05)
+
+    # Percentile-labelled ticks at normal-score positions (probability scale).
+    tick_z = np.asarray(data["tick_z"], dtype=float)
+    ax.xaxis.set_major_locator(FixedLocator(tick_z))
+    ax.set_xticklabels([f"{p:g}%" for p in data["tick_p"]])
+
+    # The percentile scale is read once, from the residual strip below, so the
+    # main axes drop their own x labels to keep the shared gap clean.
+    _style_axes(ax, ctx, LABELS["prob_title"], ylabel=LABELS["qq_y"])
+
+    # Spec limits as horizontal references (only those inside the data range).
+    for val, lab in ctx.specs:
+        if ylo <= val <= yhi:
+            ax.axhline(val, color=C["spec"], lw=1.4, ls="-", zorder=2,
+                       alpha=0.7)
+            ax.text(ax.get_xlim()[0] + xspan * 0.015, val, f"{lab} {val:g}",
+                    color=C["spec"], fontsize=8.2, va="bottom", ha="left",
+                    zorder=8)
+    ax.legend(fontsize=8.0, frameon=False, loc="lower right",
+              handlelength=1.6, borderaxespad=0.25)
+
+    resid = np.asarray(data["resid"], dtype=float)
+    sd = ctx.stats.sd
+    rstd = resid / sd if sd and sd > 0 else resid
+    rmax = float(np.max(np.abs(rstd))) if rstd.size else 1.0
+    rhi = max(rmax * 1.2, 2.6)
+
+    # Residual strip lives inside the same grid cell: make_axes_locatable
+    # shrinks the parent axes instead of overflowing into the next row.
+    from mpl_toolkits.axes_grid1 import make_axes_locatable
+
+    ax_r = make_axes_locatable(ax).append_axes("bottom", size="34%", pad=0.35,
+                                               sharex=ax)
+    ax_r.axhline(0.0, color=C["ink"], lw=1.2, zorder=3)
+    for sgn in (-2.0, 2.0):
+        ax_r.axhline(sgn, color=C["spec"], lw=0.9, ls="--", zorder=2,
+                     alpha=0.75)
+    ax_r.vlines(data["resid_x"], 0.0, rstd, color=C["pts"],
+                lw=0.8, alpha=0.85, zorder=4)
+    ax_r.plot(data["resid_x"], rstd, "o", ms=2.4, mfc=C["pts"],
+              mec="none", zorder=5)
+    ax_r.set_ylim(-rhi, rhi)
+    _style_axes(ax_r, ctx, LABELS["prob_resid_title"],
+                xlabel=LABELS["prob_x"], ylabel=LABELS["prob_resid_y"],
+                labelsize=8.4)
+    return PlotResult("probability_plot", {"best": best, "aicc": (
+        data["info"] or {}).get("aicc")})
+
+
 @register("empirical_cdf", needs=("y",),
           tags=("distribution", "jmp", "minitab", "phase1"))
 def empirical_cdf(ax, ctx) -> PlotResult:

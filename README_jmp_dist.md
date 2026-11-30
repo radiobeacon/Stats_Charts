@@ -78,7 +78,7 @@ Tcl/Tk、VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个�
 | `--size` | `1/4K`(1920×1080，默认) / `4K`(3840×2160) / `1920x1080` 等 |
 | `--batch` | 输入为目录时批量处理 |
 | `--title` | 自定义图表标题 |
-| `--extras` | 扩展报表项，逗号分隔：`boxplot,cdf,ad_p,ppk,all`；**默认全部开启**，`none` 关闭（详见第四节末） |
+| `--extras` | 扩展报表项，逗号分隔：`boxplot,cdf,probability,ad_p,ppk,fit_all,all`；**默认全部开启**，`none` 关闭（详见第四节末） |
 | `--no-extras` | 关闭全部扩展项，回到经典 3 图型（不需要 scipy） |
 
 退出码：`0` 成功，`2` 输入路径不存在 / 没有找到 CSV / 参数非法。
@@ -93,13 +93,19 @@ Tcl/Tk、VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个�
   规格限以水平线标出（尾部偏离一眼可见）
 - **Outlier Box Plot** — Tukey 1.5×IQR 离群值箱线图，标题标出离群点数
 - **Empirical CDF** — 经验 CDF 阶梯线 + 正态拟合 CDF + 规格线
+- **Probability Plot** — 对 AICc 最优分布的概率图：数据点 + 拟合分位数直线 +
+  95% 置信带 + 规格线；横轴是标准正态分位、刻度按百分位标注（1% / 5% /
+  10% / 25% / 50% / 75% / 90% / 95% / 99%），下方附标准化残差带（±2 参考线）。
+  样本为常数等退化情形画占位说明，不画残缺坐标轴
 - **Quantiles** — minimum / 0.5% / 2.5% / 10% / 25% / 50% / 75% / 90% /
   97.5% / 99.5% / maximum
 - **Summary Statistics** — N、Mean、Std Dev、Std Err、95% CI、Variance、
   CV%、Skewness、Kurtosis、Min/Max，以及 Cp / Cpk
 - **Assessment** — 5 行细分判定：`Cpk Rating`、`Normality (R²)`、
   `Skewness`、`Kurtosis`、`QQ Tail`（规则见第六节）
-- **Extended Statistics** — Anderson-Darling A²、AD p 值、Pp / Ppk（整体 σ 口径）
+- **Extended Statistics** — Anderson-Darling A²、AD p 值、Pp / Ppk（整体 σ 口径）、
+  概率图拟合的 Mean / Std Dev 与其 95% CI、`Best Fit (AICc)`、`-2LogLike`、
+  AICc 以及其余分布按 AICc 升序的对照行（JMP「Fit All」口径）+ Weibull α / β
 
 > **图片内所有文字均为英文**（标题、坐标轴、图例、分位数表、统计表、
 > 判定结论、页脚），便于直接放进英文报告或 PPT。GUI 操作界面仍为中文。
@@ -111,15 +117,23 @@ Tcl/Tk、VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个�
 
 ### 扩展报表项（Phase 1，默认全开）
 
-4 项扩展能力**默认全部启用**，左列为 4 行（直方图 / QQ / 箱线图 / CDF），
-右侧表格追加 `Extended Statistics` 区块。按需精简或回退：
+6 项扩展能力**默认全部启用**：图型开关 3 个（箱线图 / CDF / 概率图），
+表格行开关 3 个（AD / Pp·Ppk / Fit All）。启用后左侧图区自动排布
+（≤4 张图单列堆叠；≥5 张自动双栏，奇数时最后一张跨列——概率图带残差带，
+正好占满整行），右侧表格追加 `Extended Statistics` 区块。按需精简或回退：
 
-| 开关 | 内容 |
-|---|---|
-| `boxplot` | 离群值箱线图（Tukey 1.5×IQR，标题标出离群点数量） |
-| `cdf` | 经验 CDF 阶梯线 + 正态拟合 CDF + 规格线 |
-| `ad_p` | `Extended Statistics` 两行：Anderson-Darling A² 与 AD p 值 |
-| `ppk` | `Extended Statistics` 两行：Pp / Ppk（整体 σ 口径） |
+| 开关 | 类型 | 内容 |
+|---|---|---|
+| `boxplot` | 图型 | 离群值箱线图（Tukey 1.5×IQR，标题标出离群点数量） |
+| `cdf` | 图型 | 经验 CDF 阶梯线 + 正态拟合 CDF + 规格线 |
+| `probability` | 图型 | 概率图（AICc 最优分布 + 95% 置信带 + 标准化残差带） |
+| `ad_p` | 表格行 | Anderson-Darling A² 与 AD p 值 |
+| `ppk` | 表格行 | Pp / Ppk（整体 σ 口径；无规格限时不出这两行，与 Cp/Cpk 同规则） |
+| `fit_all` | 表格行 | 概率图 Mean / Std Dev + 95% CI、`Best Fit (AICc)`、`-2LogLike`、AICc、其余分布 AICc 升序、Weibull α / β |
+
+> 开关名与图型名故意解耦：`probability` 是**图**，`fit_all` 才是那批**行**
+> （内部行特性名为 `prob_fit` / `fit_compare`）。概率图与 `fit_all` 行共用同一份
+> MLE 结果（fit / plot 双 memo），所以默认全开只多算一次拟合。
 
 ```
 # 默认即全部开启，无需加参数
@@ -128,13 +142,16 @@ python jmp_dist.py -i X1_Y1.csv -o out.png --lsl 40 --usl 65
 # 只保留部分
 python jmp_dist.py -i X1_Y1.csv -o out.png --lsl 40 --usl 65 --extras boxplot,ppk
 
+# 只要概率图
+python jmp_dist.py -i X1_Y1.csv -o out.png --lsl 40 --usl 65 --extras probability
+
 # 回到经典 3 图型（与 Phase 1 之前的 PNG 逐字节一致）
 python jmp_dist.py -i X1_Y1.csv -o out.png --lsl 40 --usl 65 --no-extras
 python jmp_dist.py -i X1_Y1.csv -o out.png --lsl 40 --usl 65 --extras none
 ```
 
-GUI 的「扩展报表：箱线图 / CDF / AD / Pp·Ppk」复选框默认勾选，设置会被记住；
-取消勾选等价于 `--no-extras`。
+GUI 的「扩展报表：箱线图 / CDF / 概率图 / Fit All」复选框默认勾选（单项开关
+只在 CLI 提供），设置会被记住；取消勾选等价于 `--no-extras`。
 
 - **需要 scipy**：扩展项通过 `pmj/stats/inference.py` 懒加载，源码环境需装
   `requirements.txt`；**交付 exe 已内置 scipy**。若环境里没有 scipy，
@@ -142,11 +159,15 @@ GUI 的「扩展报表：箱线图 / CDF / AD / Pp·Ppk」复选框默认勾选�
 - **AD p 值口径**：scipy 表插值 p 值（上限 0.15），**不等于** JMP/Minitab 的
   Stephens 解析 p 值；以 A² 统计量为权威，详见 `tests/golden/manifest.json`。
 - **Pp/Ppk 口径**：整体 σ，与报表现有 Cp/Cpk 的 σ 定义不同，不要直接比较数值。
+- **概率图置信带口径**：delta 法 `se(Q(p)) = √(gᵀΣg)`，Σ 取数值观测 Fisher
+  信息（BFGS 数值 Hessian）之逆，**只含参数不确定性**，不含 JMP 置信带里的
+  次序统计量项 `p(1-p)/n`，因此比 JMP 略窄。这是自研口径，**不是 JMP 对标值**。
 - **双回归基线**：`tests/verify_png_baseline.py` 同时锁定默认（26 张）与
   classic（26 张）两套 PNG 的 sha256；classic 一套与 Phase 1 之前逐字节一致。
   默认效果见示例图 `out/normal_n156_extras.png`。
-- **性能**：默认扩展报表比 classic 多约 44% 的单张出图耗时（20 case 实测
-  1.875 s/张 vs 1.304 s/张，非复用 figure 场景）；批量复用 figure 会更快。
+- **性能**：6 项默认全开时单张约 **2.2 s**，`--no-extras` 约 **1.0 s**
+  （normal_n156、非复用 figure、本机 4 次取均值）。概率图与 Fit All 行共用同一份
+  MLE memo，因此相对旧的 4 项版本只增加一次数值 Hessian，而不是两次完整拟合。
 
 ---
 
@@ -231,7 +252,7 @@ python jmp_dist.py -i X1_Y1.csv        # 带文件直接打开界面
 **`scipy>=1.17`**（见 `requirements.txt`）。交付的 exe 已内置 scipy，
 不打包 pandas / statsmodels。t 分布分位数与 CDF 仍在
 `pmj/stats/distributions.py` 内零依赖实现，与 `scipy.stats.t` 的偏差 < 1e-10
-（黄金对照集实测）；scipy 只服务于 4 项扩展报表项。
+（黄金对照集实测）；scipy 只服务于 6 项扩展报表项。
 
 **开发 / 验证**依赖：`pytest`（见 `requirements-dev.txt`，已含运行时集合）。
 Phase 1 扩展统计通过 `pmj/stats/inference.py` 门面调用 scipy：它用
@@ -290,8 +311,15 @@ DIST_REPORT = Report(id="jmp_distribution", grid=GridSpecDef(),
                      decorations=(draw_header,), toggles={})
 ```
 
-`Report.toggles` 已接入 4 项扩展能力（默认全开），启用时左列动态扩为
-3~4 行；classic 路径仍走原来的 2×2 布局代码，一字未改。
+`Report.toggles` 已接入 6 项扩展能力（默认全开），启用时左侧图区由
+`_extras_grid()` / `_extras_cells()` 动态排布（单列堆叠或双栏 + 奇数尾跨列，
+跨列只覆盖图区、不侵入统计面板列）；classic 路径仍走原来的 2×2 布局代码，
+一字未改。统计面板的行数由 `build_report_lines()` 决定，超出的扩展区块用
+小一号字号排布，保证 `Extended Statistics` 在 1080p 下仍有可读行距。
+
+窄单元（单元宽度 < 图宽 45%，即双栏布局）里直方图图例改为放进坐标区顶部
+留白内（3 列、半透明白底），标题独占上方一行；判定用**单元占图宽的比例**
+而非绝对尺寸，因此所有尺寸的经典宽单元走原分支、PNG 保持逐字节一致。
 
 重新打包 exe（需要 `app.ico` 与 `file_version_info.txt` 同在本目录）：
 
@@ -320,8 +348,15 @@ System32，新 USERPROFILE；单文件 CLI 出图计时）：
 
 增量约 **+35.7 MB / +4.8 s**，明显低于早期预估的 90~120 MB / 20~40 s。
 PYZ 中确认含 1960 个 scipy 模块条目。两版在 `--no-extras` 下出图逐字节一致；
-当前交付版默认出图则启用 4 项扩展报表。旧版 40 MB exe 已归档在
-`dist/_archive/`（不入 git）。
+旧版 40 MB exe 已归档在 `dist/_archive/`（不入 git）。
+
+**v1.2.0.0 重建实测（2026-11-30，Phase 1 报表收尾）**：exe **75.8 MB**
+（79,476,925 字节，比 v1.1 多 53 KB，来自概率图与 Fit All 行代码），
+CLI 出图 24.3 s；默认与 `--no-extras` 两条路径产出的 PNG 分别与
+`png_baseline.json` / `png_baseline_classic.json` 中 `normal_n156` 的
+sha256 **逐字节一致**，`--extras probability,fit_all` 子集与非法参数
+（rc=2 + 可用项提示）均正常，未生成错误日志。当前交付版默认启用 **6 项**
+扩展报表。
 
 **回归基准**：`tests/baseline_summary.csv` 是重构前 316 个单元的全字段汇总。
 改动统计或绘图代码后，跑一次全量批量并与它做全字段 diff。Phase 0 验收时，

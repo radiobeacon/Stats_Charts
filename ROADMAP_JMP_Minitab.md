@@ -418,7 +418,7 @@ scipy 只在 `render()` 阶段按需解析。
 | **Phase 0** | **已完成 2026-11-27** | 见下 |
 | **Phase 1 准备** | **已完成 2026-11-27** | 引入 scipy + 黄金对照数据集 + 含 scipy exe 实测 + 口径决策，见下 |
 | **Phase 1 统计层** | **已完成 2026-11-27** | `inference.py` 可选后端 + `reference_only` 目标值对齐，见下 |
-| Phase 1 图型 / 报表 | **默认开启 2026-11-27** | 4 项能力默认全开 + 含 scipy 交付 exe（76 MB）；概率图 / Fit All / 容差区间仍待续 |
+| Phase 1 图型 / 报表 | **默认开启 2026-11-27 → 收尾 2026-11-30** | **6 项能力默认全开**（新增概率图 + Fit All 行）+ 含 scipy 交付 exe v1.2.0.0；容差区间报表接入仍待续 |
 | Phase 2 | 待开始 | 量产看板与 SPC |
 | Phase 3 | 按需 | — |
 | Phase 4 | 默认不启动 | — |
@@ -490,9 +490,10 @@ scipy 只在 `render()` 阶段按需解析。
   的功能与输出完全不变；默认重建版 PYZ 中 scipy 条目 **0**、体积 40.0 MB、
   普通环境出图 sha256 与基线一致。展示层接入见下一节。
 
-> D2 已定。展示层切片 → 默认开启 → 含 scipy 交付已全部完成，见下两节。
-> **Phase 1 剩余工作**：① 把剩余统计量接入报表（概率图、Fit All、容差区间）
-> —— 仍会改变 PNG 排版，需再确认；② 拿到真实 JMP / Minitab 输出后填
+> D2 已定。展示层切片 → 默认开启 → 含 scipy 交付 → Phase 1 报表收尾
+> 已全部完成，见下三节。
+> **Phase 1 剩余工作**：① 容差区间接入报表（概率图与 Fit All 已于
+> 2026-11-30 完成）；② 拿到真实 JMP / Minitab 输出后填
 > `jmp_reference` / `minitab_reference`；③ 决定 Howe 近似容差因子是否
 > 升级为精确 Odeh/Howe 算法；④ Phase 2 的 Wafer Map 看板与 SPC。
 
@@ -545,8 +546,51 @@ scipy 只在 `render()` 阶段按需解析。
 - 代价：单张出图（非复用 figure）1.304 s → **1.875 s（+44%）**；exe
   40.0 MB → **75.7 MB**（79,423,925 字节），首次启动 21.8 s → **26.6 s**
   （早期实测值；最终交付版因保留 numpy.f2py 略大 25 KB）。
-- **仍未做**：概率图 / Fit All / 容差区间接入、真实 JMP/Minitab 对标值、
+- **仍未做（该阶段）**：概率图 / Fit All / 容差区间接入、真实 JMP/Minitab 对标值、
   Phase 2 的 Wafer Map 看板与 SPC。
+
+### Phase 1 报表收尾（第三阶段，2026-11-30）
+
+补上概率图与 Fit All 两块，扩展能力从 4 项升到 **6 项**，交付 exe 升 `1.2.0.0`。
+
+- **概率图（`probability_plot`）**：对 AICc 最优分布画 JMP 风格概率图 ——
+  数据散点 + 拟合分位数线 + 95% 置信带 + 规格线（水平参考线），
+  `make_axes_locatable().append_axes("bottom")` 在同一网格单元内切出标准化
+  残差带（零线 + ±2 虚线），不侵入相邻单元。
+  - **坐标轴口径是关键决策**：x 轴用**标准正态分位 z**（不是线性 percentile），
+    拟合分位数函数因此是直线，与 JMP / Minitab 一致；刻度用
+    `FixedLocator(tick_z)` + `1%…99%` 文本标签呈现百分位。主轴不再画自己的
+    x 标签，百分位刻度只在下方残差带出现一次，避免两个面板之间挤两层文字。
+  - 退化样本（常数）画原因占位文本 + `ctx.lo_lim/hi_lim`，不再触发
+    `identical low and high ylims` 警告或残缺坐标轴。
+- **Fit All 行（`fit_all` → `prob_fit` + `fit_compare`）**：`Extended Statistics`
+  追加概率图 Mean / Std Dev + 95% CI、`Best Fit (AICc)`、`-2LogLike`、AICc、
+  其余分布按 AICc 升序的对照行、Weibull α / β。`ppk` 行改为与 Cp/Cpk 同规则：
+  无规格限时不输出（原先会留两行 NaN）。
+- **性能设计**：MLE 拟合贵（~0.6 s/case）而概率图与 Fit All 行需要同一结果，
+  因此加两层 LRU memo —— `fit_all_cached()` 以样本 raw bytes 为键、
+  `probability_plot_data()` 以 `sha1(bytes)+conf+grid` 为键。默认全开单张
+  ~2.2 s（classic ~1.0 s），而不是把两次拟合叠加。
+- **布局**：`_extras_grid()` / `_extras_cells()` —— ≤4 图单列堆叠，
+  ≥5 图自动双栏，奇数尾图跨列；**跨列只覆盖图区**（`slice(0, ncol)`），
+  修正了首版 `slice(None)` 让概率图连统计面板列一起盖住的问题。
+  面板 `Extended Statistics` 区块（45 行）用小一号字号（8.4 / 9.7 pt）排布，
+  classic 路径（29 行、无该区块）字号与位置完全不变。
+  直方图在窄单元（单元宽 < 图宽 45%）改把图例放进坐标区顶部留白（3 列 +
+  半透明白底）、标题独占一行 —— 双栏下 5 项单行图例会横穿到标题上；
+  判据用**单元占图宽比例**而非绝对像素，所有尺寸的经典宽单元仍走原分支。
+- **口径红线**：置信带是 delta 法（Σ = 数值观测 Fisher 信息之逆），
+  **只含参数不确定性**、缺 `p(1-p)/n` 次序统计量项，比 JMP 略窄，
+  README 明确标注不是 JMP 对标值；黄金集 `jmp_reference` / `minitab_reference`
+  仍为 `null`。
+- **验证**：`pytest tests/ -q` **64 passed**（新增轴数、z 轴线性、memo 命中、
+  AICc 排序、ppk 随规格、双栏排布 5 个用例）；默认基线 26 张全部重刷后
+  **26/26** 一致；`png_baseline_classic.json` 在 `--update` 前后 sha256
+  不变、且实测 **26/26** 逐字节一致（红线守住）；`verify_golden.py`
+  **19 PASS / 1 已接受口径差异 / 0 FAIL**；20 个黄金 case 全开关批量
+  **20/20** 通过且无 warning；`import jmp_dist` 仍不加载 scipy。
+- **仍未做**：容差区间（Tolerance Interval）报表接入、真实 JMP / Minitab
+  对标值、Howe 近似 → 精确 Odeh/Howe 容差因子、Phase 2 的 Wafer Map 看板与 SPC。
 
 ---
 

@@ -42,8 +42,10 @@ DIST_REPORT = Report(
     toggles={
         "boxplot": {"type": "plot", "plot": "outlier_boxplot"},
         "cdf": {"type": "plot", "plot": "empirical_cdf"},
+        "probability": {"type": "plot", "plot": "probability_plot"},
         "ad_p": {"type": "rows", "rows": ("ad_p",)},
         "ppk": {"type": "rows", "rows": ("ppk",)},
+        "fit_all": {"type": "rows", "rows": ("prob_fit", "fit_compare")},
     },
 )
 

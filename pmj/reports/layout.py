@@ -169,13 +169,46 @@ def render(report: Report, ctx: PlotContext, fig=None,
     return fig
 
 
+def _extras_grid(n_plots: int):
+    """Left plot area geometry for ``n_plots`` charts plus the stats column.
+
+    Up to 4 charts stay in a single stacked column (the original extended
+    layout). From 5 up they flow into two columns, otherwise each row gets too
+    short to read; an odd count leaves the final chart spanning both columns,
+    which suits the probability plot (it carries a residual strip).
+    """
+    ncol = 2 if n_plots >= 5 else 1
+    nrow = int(math.ceil(n_plots / ncol))
+    width_ratios = (1.31, 1.31, 1.0) if ncol == 2 else (2.62, 1.0)
+    return nrow, ncol, width_ratios
+
+
+def _extras_cells(plot_ids: list[str], ncol: int) -> list[Cell]:
+    """Flow histogram + qq + extras into the grid, row-major.
+
+    With two columns, an odd count lets the final chart span the full *plot*
+    area (that is the probability plot, which carries a residual strip). The
+    span must stop before the stats column, or the chart would be drawn under
+    the statistics panel.
+    """
+    flow = ["histogram", "normal_quantile", *plot_ids]
+    tail = len(flow) - 1 if (ncol == 2 and len(flow) % 2) else len(flow)
+    cells = [Cell(pid, (i // ncol, i % ncol))
+             for i, pid in enumerate(flow[:tail])]
+    for i, pid in enumerate(flow[tail:]):
+        row = tail // ncol + i
+        span = slice(0, ncol) if ncol == 2 else 0
+        cells.append(Cell(pid, (row, span)))
+    return cells
+
+
 def _render_with_extras(report: Report, ctx: PlotContext, enabled, fig=None,
                         size=None, show_preview_dpi=None):
     """Extended layout used only when optional Phase 1 features are enabled.
 
-    Extra plots take new rows in the left column; the stats panel still spans
-    all rows on the right and receives the appended statistic rows through
-    ``ctx.extra``. The classic 2x2 layout is never touched by this branch.
+    Extra plots take new cells in the left plot area; the stats panel always
+    spans every row in its own column and receives the appended statistic rows
+    through ``ctx.extra``. The classic 2x2 layout is never touched here.
     """
     import matplotlib
     matplotlib.use("Agg")
@@ -191,13 +224,15 @@ def _render_with_extras(report: Report, ctx: PlotContext, enabled, fig=None,
                            "extra": {**ctx.extra,
                                      "extra_rows": tuple(extra_rows)}})
 
-    n_extra = len(plot_ids)
-    g = GridSpecDef(rows=2 + n_extra, cols=2,
-                    height_ratios=(1.0, 1.0) + (0.82,) * n_extra,
-                    top=0.865, bottom=0.075, hspace=0.58)
-    cells = [Cell("histogram", (0, 0)), Cell("normal_quantile", (1, 0))]
-    cells.extend(Cell(pid, (2 + i, 0)) for i, pid in enumerate(plot_ids))
-    cells.append(Cell("stats_panel", (slice(None), 1)))
+    nrow, ncol, width_ratios = _extras_grid(2 + len(plot_ids))
+    height_ratios = (1.0,) * nrow
+    g = GridSpecDef(rows=nrow, cols=ncol + 1,
+                    width_ratios=width_ratios,
+                    height_ratios=height_ratios,
+                    top=0.865, bottom=0.075,
+                    hspace=0.32 if nrow <= 2 else 0.30)
+    cells = _extras_cells(list(plot_ids), ncol)
+    cells.append(Cell("stats_panel", (slice(None), ncol)))
 
     size = size or local.size
     w_px, h_px = size

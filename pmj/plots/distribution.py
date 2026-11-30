@@ -63,10 +63,25 @@ def histogram(ax, ctx) -> PlotResult:
     ax.spines["left"].set_color(C["spine"])
     ax.spines["bottom"].set_color(C["spine"])
     ax.tick_params(labelsize=9.5, colors=C["ink"], length=3)
+
     # Legend sits on the title row, above the axes, to avoid covering bars.
-    ax.legend(fontsize=8.4, frameon=False, ncol=5, loc="lower right",
-              bbox_to_anchor=(1.0, 1.005), handlelength=1.6,
-              columnspacing=1.05, handletextpad=0.5, borderaxespad=0.0)
+    # In the two-column extras layout a cell is only ~32% of the figure width,
+    # so that single-row legend reaches the title and any legend above the
+    # axes collides with it anyway; instead the legend moves *inside* the
+    # upper headroom. The criterion is the cell's share of the figure (scale
+    # invariant), so every classic size keeps the original calls exactly and
+    # the classic PNGs stay byte-identical.
+    wide = ax.get_position().width >= 0.45
+    if wide:
+        ax.legend(fontsize=8.4, frameon=False, ncol=5, loc="lower right",
+                  bbox_to_anchor=(1.0, 1.005), handlelength=1.6,
+                  columnspacing=1.05, handletextpad=0.5, borderaxespad=0.0)
+    else:
+        ax.set_ylim(0, ymax * 1.52)
+        ax.legend(fontsize=7.6, ncol=3, loc="upper center",
+                  handlelength=1.35, columnspacing=0.85, handletextpad=0.4,
+                  borderaxespad=0.3, labelspacing=0.35,
+                  facecolor="white", edgecolor="none", framealpha=0.88)
 
     # Spec limits outside the visible range get an arrow at the frame edge.
     for val, lab in ctx.spec_out:
@@ -132,24 +147,35 @@ def normal_quantile(ax, ctx) -> PlotResult:
 
 @register("stats_panel", needs=("y",), tags=("distribution", "table", "jmp"))
 def stats_panel(ax, ctx) -> PlotResult:
-    """Quantiles + Summary Statistics + Assessment in one off-axis panel."""
+    """Quantiles + Summary Statistics + Assessment in one off-axis panel.
+
+    Optional Phase 1 rows append an ``Extended Statistics`` block, which pushes
+    the panel to ~45 lines. The classic blocks keep their original 9.3/10.2 pt
+    (so ``--no-extras`` is byte-identical); only rows *below* that header are
+    drawn smaller, which restores readable line spacing without reflowing.
+    """
     ax.axis("off")
     lines = build_report_lines(ctx.values, ctx.stats, ctx.q, ctx.sv,
                                ctx.extra.get("extra_rows", ()))
     total = len(lines)
     top, bottom = 0.985, 0.012
     step = (top - bottom) / max(total, 1)
+    extended = LABELS["extended"]
+    in_ext = False
     for i, (kind, k, val) in enumerate(lines):
         y = top - step * (i + 0.5)
         if kind == "H":
-            ax.text(0.0, y, k, transform=ax.transAxes, fontsize=10.2,
+            in_ext = k == extended
+            ax.text(0.0, y, k, transform=ax.transAxes,
+                    fontsize=9.7 if in_ext else 10.2,
                     fontweight="bold", color=C["ink"], va="center")
             ax.plot([0.0, 1.0], [y - step * 0.52] * 2,
                     transform=ax.transAxes, color=C["rule"], lw=0.8,
                     clip_on=False)
         else:
-            ax.text(0.03, y, k, transform=ax.transAxes, fontsize=9.3,
+            fs = 8.4 if in_ext else 9.3
+            ax.text(0.03, y, k, transform=ax.transAxes, fontsize=fs,
                     color=C["row_label"], va="center")
-            ax.text(0.995, y, val, transform=ax.transAxes, fontsize=9.3,
+            ax.text(0.995, y, val, transform=ax.transAxes, fontsize=fs,
                     color=C["ink"], va="center", ha="right")
     return PlotResult("stats_panel", {"rows": total})
