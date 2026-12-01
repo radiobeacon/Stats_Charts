@@ -24,6 +24,18 @@ PALETTE = {
     "row_label": "#3c4450",
     "subtitle": "#55606d",
     "footer": "#98a1ab",
+    # Phase 2 dashboard: capability grading + mosaic vacancies. Thresholds are
+    # the conventional Cpk bands already used by LABELS["cpk"] (1.0 / 1.33 /
+    # 1.67), so the map colours and the text verdicts can never disagree.
+    "cpk_bad": "#c0392b",
+    "cpk_marginal": "#e08a1e",
+    "cpk_good": "#2e8b57",
+    "cpk_excellent": "#1f6f43",
+    # A vacant mosaic position must never look like an in-spec unit, so the
+    # two get clearly different greys in both mosaic panels.
+    "vacancy": "#c9ced4",
+    "oos_clean": "#eaf0f6",
+    "accent": "#2c5f96",
 }
 
 LABELS = {
@@ -151,6 +163,40 @@ LABELS = {
         "sshape": "Tails deviate (S-shape)",
         "below": "below",
         "above": "above",
+    },
+    # Phase 2 multi-unit dashboard (all figure text stays English)
+    "dashboard": {
+        "title": "Multi-Unit Capability Dashboard",
+        "footer": "JMP-style Multi-Unit Dashboard",
+        "cpk_rank_title": "Units ranked by Cpk (worst first)",
+        "cpk_rank_x": "Cpk",
+        "mosaic_title": "Unit Cpk mosaic (physical X-Y layout)",
+        "mosaic_x": "Mosaic X position",
+        "mosaic_y": "Mosaic Y position",
+        "hist_title": "Cpk distribution across units",
+        "hist_x": "Unit Cpk",
+        "hist_y": "Units",
+        "mean_title": "Unit mean +/- 1 Std Dev (sorted)",
+        "mean_x": "Units (sorted by mean)",
+        "mean_y": "Ball_Value",
+        "oos_title": "Units out of spec",
+        "top_title": "Worst {n} units",
+        "col_rank": "#",
+        "col_unit": "Unit",
+        "col_cpk": "Cpk",
+        "col_mean": "Mean",
+        "col_sd": "StdDev",
+        "col_oos": "OOS",
+        "vacant": "vacant",
+        "units": "Units",
+        "obs": "Observations",
+        "grand_mean": "Grand mean",
+        "mean_sd": "Mean Std Dev",
+        "cpk_range": "Cpk range",
+        "cpk_median": "Cpk median",
+        "oos_units": "Units OOS",
+        "oos_obs": "Obs OOS",
+        "no_spec": "No spec limits - Cp/Cpk and out-of-spec are unavailable",
     },
 }
 

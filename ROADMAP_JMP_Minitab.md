@@ -421,6 +421,8 @@ scipy 只在 `render()` 阶段按需解析。
 
 **已确认（2026-11-27）**：首期范围 **Phase 0 + 1 + 2**；D2 定为 **引入 scipy（方案 B）**。已完成：黄金对照数据集、含 scipy exe 实测（75.5 MB / 26.6 s，代价可接受）、n<5 的 G1/G2 口径决策、Phase 1 统计层可选后端。运行时正式切换到含 scipy 的交付 exe 已随 Phase 1 图型/报表接入一并完成（见 §11）。
 
+**进度（2026-12-01）**：Phase 2 拆为 **2A 多单元看板**（已完成：`aggregate.py` + `dashboard.py` + CLI `--dashboard`，exe v1.5.0.0，见 §11 第七阶段）与 **2B SPC / Strip-Wafer Map**（待开始：控制图 + Nelson 判异 + 热图 + Capability Sixpack）。
+
 ---
 
 ## 11. 实施状态
@@ -433,7 +435,8 @@ scipy 只在 `render()` 阶段按需解析。
 | Phase 1 图型 / 报表 | **默认开启 2026-11-27 → Phase 1 完结 2026-11-30** | **7 项能力默认全开**（概率图 + Fit All 行 + 容差区间行）+ 含 scipy 交付 exe v1.3.0.0；Phase 1 图表与报表项全部接入 |
 | 真实 JMP 列级对标 + Type 6 | **已完成 2026-11-30** | exe v1.3.1.0；见 §11 第五阶段 |
 | 精确容差因子（Odeh-Owen） | **已完成 2026-12-01** | 报表容差行 Howe → 精确解，对表 57 点 + MC 确证；exe v1.4.0.0；见 §11 第六阶段 |
-| Phase 2 | 待开始 | 量产看板与 SPC |
+| Phase 2A 多单元看板 | **已完成 2026-12-01** | `aggregate.py` + `dashboard.py` + CLI `--dashboard`；316 单元一页看板（Cpk 排序 / mosaic / 超限 / 最差表），独立渲染路径不动单单元基线；exe v1.5.0.0；见 §11 第七阶段 |
+| Phase 2B SPC / Wafer Map | 待开始 | I-MR / XBar-R / CUSUM / EWMA + Nelson 判异；Strip/Wafer Map 热图、Capability Sixpack |
 | Phase 3 | 按需 | — |
 | Phase 4 | 默认不启动 | — |
 
@@ -766,6 +769,56 @@ MC 双重确证，但**与 JMP 报表实现无对照，不宣称 JMP 对标**。
 
 **仍未做**：平台级 JMP 值、Minitab 对标值、
 Phase 2 Strip/Wafer Map 看板与 SPC。
+
+---
+
+### 多单元看板（第七阶段 = Phase 2A，2026-12-01）
+
+排期 **③ Phase 2** 拆出的第一刀 2A：把「翻 316 张图找异常」压成「一页看板」。
+Phase 2 整体是新的编排路径（多单元聚合 + 看板），既有管线是「单文件 → 单图」，
+因此 2A 全部新增、零侵入。
+
+**数据勘察**：`units_csv` 316 个 `X{m}_Y{n}` 单元，每单元 156 个共享 `Ball ID`，
+铺在 22×15 mosaic（330 格缺 14 格），共 49,296 个观测。两种正交空间聚合成立：
+同 ball 跨单元（异常球，留给后续）、同单元跨 ball（Strip/Wafer Map，留给后续）。
+2A 只做单元级问题。
+
+**`pmj/stats/aggregate.py`（零依赖，仅 numpy）**：`UnitRecord`
+（name / mosaic mx,my / 复用 `compute_stats` 的 n·mean·sd·cp·cpk / oos_low·high）、
+`load_unit`（文件名 `X{m}_Y{n}` 解析坐标，回退 CSV 的 X/Y 列）、`load_units`
+（坏文件经 `on_error` 跳过、不终止整块看板）、`rank`、`grid`（按观测坐标稠密化、
+缺件 NaN、origin=lower 还原物理布局）、`summarize`。
+**口径决策**：Cpk 无法计算（sd≤0）= 「未知」，排序两向都置末，不冒充「最差」
+误导处置清单 —— 实现从 `NaN→-inf` 修正为 `(is_nan, ±x)` 元组键。
+
+**`pmj/reports/dashboard.py`**：一页 PNG（顶部指标条 + Cpk 排序条形图含
+1.0/1.33/1.67 阈值线 + 单元 Cpk mosaic + 超限 mosaic + Cpk 分布直方图 +
+均值±1 StdDev 区间图 + 最差 12 单元表）+ `dashboard_summary.csv`。
+文案全进 `theme.LABELS["dashboard"]`、配色进 `PALETTE`；分级阈值与
+`assessment` 同源，颜色与文字判定不矛盾。**实机自查修正两处真实缺陷**：
+① 排名图前 8 名单元名糊成一团 → 按面板像素高度自适应抽稀；② mosaic 里
+「缺件」与「在规格内」都是白色无法区分 → 缺件改深灰 `vacancy`、在规格改
+浅蓝 `oos_clean`，三态可分辨。
+
+**接线**：CLI 增 `--dashboard`（批量后追加）/ `--dashboard-only`（只出看板）；
+`is_batch` 条件纳入二者，但不改 `--batch` 的单图与 `summary.csv` 逻辑。
+
+**验证**：`tests/test_aggregate.py` 22 例（名称解析、坐标解析、oos 计数、
+rank NaN 置末、grid 稠密化与缺件、summarize、看板与 CSV 冒烟、无规格降级、
+真实目录存在时校验 316/49296/22×15/缺 14/X8_Y6 最差）。四件套全绿 —— golden
+`--check` 逐字节、verify 18 PASS / 2 BOUNDARY / 0 FAIL、PNG default 26/26 +
+classic 26/26、316 单元基准 0 差异 —— **证明新增路径零回归**；`pytest -q`
+**92 passed**（+22）。
+
+**红线**：看板是统计聚合展示，Cpk/超限沿用既有列级口径，**不新增对外对标宣称**；
+真实 JMP/Minitab 平台级值仍 PENDING。
+
+**exe 重建 v1.5.0.0**：`--dashboard` 是交付能力，必须重打包；归档 v1.4.0.0。
+单单元报表输出字节级未变（PNG 基线已证），重打包只为附带看板入口。
+
+**仍未做**：Phase 2B（I-MR / XBar-R / CUSUM / EWMA + Nelson 判异；
+Strip/Wafer Map 热图、Capability Sixpack、Pareto、HTML 索引）、
+平台级 JMP 值、Minitab 对标值。
 
 ---
 

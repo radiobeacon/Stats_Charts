@@ -25,6 +25,10 @@ def main(argv=None) -> int:
     ap.add_argument("--bins", type=int, default=None, help="直方图分箱数（默认自动）")
     ap.add_argument("--size", default="1/4K", help="1/4K | 4K | 1920x1080 ...")
     ap.add_argument("--batch", action="store_true", help="输入为目录时批量处理")
+    ap.add_argument("--dashboard", action="store_true",
+                    help="批量处理结束后追加多单元看板 dashboard.png + dashboard_summary.csv")
+    ap.add_argument("--dashboard-only", action="store_true",
+                    help="只生成多单元看板，跳过单单元图片与 summary.csv（隐含 --dashboard）")
     ap.add_argument("--title", default=None, help="自定义标题")
     ap.add_argument("--extras", default=None,
                     help="扩展报表项，逗号分隔：boxplot,cdf,probability,ad_p,"
@@ -58,35 +62,43 @@ def main(argv=None) -> int:
         print("没有找到 CSV 文件", file=sys.stderr)
         return 2
 
-    is_batch = args.batch or os.path.isdir(args.input) or len(files) > 1
+    is_batch = (args.batch or args.dashboard or args.dashboard_only
+                or os.path.isdir(args.input) or len(files) > 1)
     if is_batch:
         outdir = args.output or os.path.join(
             os.path.abspath(args.input if os.path.isdir(args.input)
                             else os.path.dirname(args.input)), "dist_out")
         os.makedirs(outdir, exist_ok=True)
-        rows = []
         import matplotlib
         matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
         _setup_fonts()
-        shared = plt.figure(figsize=(size[0] / BASE_DPI, size[1] / BASE_DPI), dpi=BASE_DPI)
-        for i, f in enumerate(files, 1):
-            name = os.path.splitext(os.path.basename(f))[0]
-            try:
-                out, st = process_one(f, os.path.join(outdir, f"{name}_dist.png"),
-                                      size=size, column=args.column, lsl=args.lsl,
-                                      usl=args.usl, bins=args.bins, fig=shared,
-                                      extras=extras)
-                rows.append((name, st))
-                print(f"[{i}/{len(files)}] {name}  N={st.n}  Mean={st.mean:.4f}  "
-                      f"SD={st.sd:.4f}  Cpk={st.cpk:.3f}")
-            except Exception as e:
-                print(f"[{i}/{len(files)}] FAIL {name}: {e}", file=sys.stderr)
-        plt.close(shared)
-        if rows:
-            sp = write_summary(outdir, rows)
-            print(f"summary -> {sp}")
-        print(f"done: {len(rows)}/{len(files)} -> {outdir}")
+        rows = []
+        if not args.dashboard_only:
+            import matplotlib.pyplot as plt
+            shared = plt.figure(figsize=(size[0] / BASE_DPI, size[1] / BASE_DPI),
+                                dpi=BASE_DPI)
+            for i, f in enumerate(files, 1):
+                name = os.path.splitext(os.path.basename(f))[0]
+                try:
+                    out, st = process_one(f, os.path.join(outdir, f"{name}_dist.png"),
+                                          size=size, column=args.column, lsl=args.lsl,
+                                          usl=args.usl, bins=args.bins, fig=shared,
+                                          extras=extras)
+                    rows.append((name, st))
+                    print(f"[{i}/{len(files)}] {name}  N={st.n}  Mean={st.mean:.4f}  "
+                          f"SD={st.sd:.4f}  Cpk={st.cpk:.3f}")
+                except Exception as e:
+                    print(f"[{i}/{len(files)}] FAIL {name}: {e}", file=sys.stderr)
+            plt.close(shared)
+            if rows:
+                sp = write_summary(outdir, rows)
+                print(f"summary -> {sp}")
+        if args.dashboard or args.dashboard_only:
+            rc = _run_dashboard(files, outdir, size, args)
+            if rc != 0:
+                return rc
+        if not args.dashboard_only:
+            print(f"done: {len(rows)}/{len(files)} -> {outdir}")
     else:
         out = args.output or os.path.splitext(files[0])[0] + "_dist.png"
         if os.path.isdir(out):
@@ -97,6 +109,32 @@ def main(argv=None) -> int:
         print(f"N={st.n}  Mean={st.mean:.4f}  SD={st.sd:.4f}  Min={st.min:.3f}  "
               f"Max={st.max:.3f}  Cpk={st.cpk:.3f}  R2={st.r2_normal:.5f}")
         print(f"out -> {out}  ({size[0]}x{size[1]})")
+    return 0
+
+
+def _run_dashboard(files, outdir, size, args) -> int:
+    """Phase 2A: aggregate every unit CSV into the one-page dashboard."""
+    from .reports.dashboard import generate_dashboard
+    from .stats.aggregate import load_units
+
+    try:
+        recs = load_units(args.input, column=args.column,
+                          lsl=args.lsl, usl=args.usl,
+                          on_error=lambda p, e: print(
+                              f"dashboard skip {os.path.basename(p)}: {e}",
+                              file=sys.stderr))
+    except Exception as e:
+        print(f"dashboard failed: {e}", file=sys.stderr)
+        return 1
+    if not recs:
+        print("dashboard: 没有可解析的单元 CSV", file=sys.stderr)
+        return 1
+    res = generate_dashboard(recs, outdir, size=size,
+                             title=args.title if args.title else None)
+    s = res["summary"]
+    print(f"dashboard -> {res['png']}  ({s['units']} units, {s['obs']} obs, "
+          f"Cpk {s['cpk_min']:.3f}~{s['cpk_max']:.3f}, OOS {s['obs_oos']})")
+    print(f"dashboard summary -> {res['csv']}")
     return 0
 
 

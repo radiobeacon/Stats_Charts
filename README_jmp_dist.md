@@ -66,6 +66,9 @@ Tcl/Tk、VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个�
 分布报表生成器.exe -i X1_Y1.csv -o X1_Y1_dist.png --lsl 40 --usl 65
 
 分布报表生成器.exe -i D:\data\units_csv -o D:\data\dist_out --batch --lsl 40 --usl 65
+
+# 只要一页多单元看板（316 单元 → 一张 dashboard.png + dashboard_summary.csv）
+分布报表生成器.exe -i D:\data\units_csv -o D:\data\dist_out --dashboard-only --lsl 40 --usl 65
 ```
 
 | 参数 | 说明 |
@@ -77,6 +80,8 @@ Tcl/Tk、VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个�
 | `--bins` | 直方图分箱数，默认自动（Freedman-Diaconis，限制 6~24） |
 | `--size` | `1/4K`(1920×1080，默认) / `4K`(3840×2160) / `1920x1080` 等 |
 | `--batch` | 输入为目录时批量处理 |
+| `--dashboard` | 批量处理结束后追加一页多单元看板 `dashboard.png` 与 `dashboard_summary.csv`（详见第四·五节） |
+| `--dashboard-only` | 只生成多单元看板，跳过每个单元的单图与 `summary.csv` |
 | `--title` | 自定义图表标题 |
 | `--extras` | 扩展报表项，逗号分隔：`boxplot,cdf,probability,ad_p,ppk,tolerance,fit_all,all`；**默认全部开启**，`none` 关闭（详见第四节末） |
 | `--no-extras` | 关闭全部扩展项，回到经典 3 图型（不需要 scipy） |
@@ -184,6 +189,45 @@ GUI 的「扩展报表：箱线图 / CDF / 概率图 / 容差区间 / Fit All」
 - **性能**：7 项默认全开时单张约 **2.2 s**，`--no-extras` 约 **1.0 s**
   （normal_n156、非复用 figure、本机 4 次取均值）。概率图与 Fit All 行共用同一份
   MLE memo，因此相对旧的 4 项版本只增加一次数值 Hessian，而不是两次完整拟合。
+
+---
+
+## 四·五、多单元看板（Phase 2A，`--dashboard` / `--dashboard-only`）
+
+批量目录（例如 `units_csv` 的 316 个 `X{m}_Y{n}` 单元）跑完后追加一页式看板
+`dashboard.png` 与逐单元明细 `dashboard_summary.csv`。看板把「翻 316 张图找异常」
+压成「看一张图」，图内文字全英文：
+
+- **顶部指标条** — 单元数、观测数、总体均值、平均 Std Dev、Cpk 范围与中位数、
+  超限单元数与超限观测数、规格限
+- **Cpk 排序条形图** — 最差单元在顶部，标出 1.0 / 1.33 / 1.67 三条评级阈值线；
+  单元名按面板高度自动抽稀标注（几百条全标会糊成一团，最差单元由右下表格点名）
+- **单元 Cpk mosaic 地图** — 按 CSV 里的物理 X/Y 位置还原阵列，颜色对应 Cpk 评级；
+  缺件位置用更深的灰、与「在规格内」明确区分；最差单元打 × 定位
+- **超限 mosaic** — 同布局按超限数量红色渐变；缺件 / 在规格 / 超限三态可分辨
+- **Cpk 分布直方图** + **均值 ±1 Std Dev 区间图**（按均值排序，看批次漂移）
+- **最差 12 单元表** — Unit / Cpk / Mean / StdDev / 超限数，直接是处置清单
+
+口径要点：
+
+- `Cpk` 分级阈值与单单元报表的 Assessment 判定用同一组 1.0 / 1.33 / 1.67，颜色
+  与文字判定不会互相矛盾。
+- Cpk 无法计算（Std Dev ≤ 0）的单元视为「未知」，排序时一律排在最后，不会冒充
+  「最差单元」误导处置。
+- mosaic 坐标优先取文件名 `X{m}_Y{n}`，文件名不含时回退到 CSV 的 `X` / `Y` 列。
+- 不传 `--lsl/--usl` 时看板仍出，但 Cp/Cpk 与超限列留空并显示英文说明。
+- 这是**独立的新渲染路径**，不读取也不改动单单元报表与 `summary.csv` 的任何基线。
+
+```
+# 边出每张单图边追加看板
+分布报表生成器.exe -i units_csv -o dist_out --batch --dashboard --lsl 40 --usl 65
+# 只要看板
+分布报表生成器.exe -i units_csv -o dist_out --dashboard-only --lsl 40 --usl 65
+```
+
+`units_csv` 316 单元的实际输出示例（最差单元 X8_Y6 已打 × 定位）：
+
+![多单元看板示例](dashboard_units_example.png)
 
 ---
 
@@ -297,6 +341,8 @@ re-export 一遍，因此旧的 `import jmp_dist`、命令行参数、GUI 行为
 | `pmj/reports/layout.py` | `Report` / `Cell` / `GridSpecDef` / `render` 组合器 |
 | `pmj/reports/rows.py` | 表格行内容生成（与排版分离） |
 | `pmj/reports/distribution.py` | `DIST_REPORT` 定义 + `build_figure` 兼容包装 |
+| `pmj/stats/aggregate.py` | **Phase 2A 多单元聚合核心**：`load_units` / `UnitRecord`（Cpk、超限数、mosaic 坐标）、`rank` / `grid` / `summarize`；零依赖（仅 numpy） |
+| `pmj/reports/dashboard.py` | **Phase 2A 一页式多单元看板**：`build_dashboard` / `generate_dashboard`，独立渲染路径，不触碰单单元基线 |
 | `pmj/output.py` | PNG 导出、`summary.csv`、`process_one` |
 | `pmj/gui.py` / `pmj/cli.py` | 中文 GUI、命令行入口 |
 
@@ -402,6 +448,17 @@ exe **75.8 MB**（79,483,319 字节）。实机验证：全部 26 个基线 case
 rc=2 并提示可用项；未生成 `jmp_dist_error.log`。exe 版本资源
 `FileVersion` / `ProductVersion` = **1.4.0.0**。功能集合不变（仍 7 项
 默认全开），本次只改容差因子的统计口径。
+
+**v1.5.0.0 重建实测（2026-12-01，新增多单元看板）**：交付能力增加
+`--dashboard` / `--dashboard-only`（`pmj/stats/aggregate.py` +
+`pmj/reports/dashboard.py`，见第四·五节），重打包。归档 v1.4.0.0 →
+`dist/_archive/分布报表生成器_v1.4.0.0_tol_exact.exe`，重建约 99 s，
+exe **75.8 MB**（79,506,171 字节）。实机验证：`normal_n156` 用 exe 出的
+default 与 `--no-extras` 图与两套源码基线**逐字节一致**（default
+`6b0d88b4…c14474`、classic `3993aba8…bf13`）—— 单单元报表零回归；
+`--dashboard-only` 在 316 单元目录上 rc=0，产出 `dashboard.png` +
+`dashboard_summary.csv`（最差单元 X8_Y6 居首，Cpk 0.584）；无
+`jmp_dist_error.log`。版本资源 = **1.5.0.0**。
 
 **回归基准**：`tests/baseline_summary.csv` 是 316 个真实单元的全字段汇总，
 由 `tests/generate_baseline_summary.py` 可复现生成（改统计口径后用它
