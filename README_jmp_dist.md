@@ -104,7 +104,7 @@ Tcl/Tk、VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个�
 - **Assessment** — 5 行细分判定：`Cpk Rating`、`Normality (R²)`、
   `Skewness`、`Kurtosis`、`QQ Tail`（规则见第六节）
 - **Extended Statistics** — Anderson-Darling A²、AD p 值、Pp / Ppk（整体 σ 口径）、
-  95%/99% 容差区间（正态 Howe 近似 + 非参数 [min, max] 及其实际置信度）、
+  95%/99% 容差区间（正态**精确**因子 + 非参数 [min, max] 及其实际置信度）、
   概率图拟合的 Mean / Std Dev 与其 95% CI、`Best Fit (AICc)`、`-2LogLike`、
   AICc 以及其余分布按 AICc 升序的对照行（JMP「Fit All」口径）+ Weibull α / β
 
@@ -130,7 +130,7 @@ Tcl/Tk、VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个�
 | `probability` | 图型 | 概率图（AICc 最优分布 + 95% 置信带 + 标准化残差带） |
 | `ad_p` | 表格行 | Anderson-Darling A² 与 AD p 值 |
 | `ppk` | 表格行 | Pp / Ppk（整体 σ 口径；无规格限时不出这两行，与 Cp/Cpk 同规则） |
-| `tolerance` | 表格行 | 95%/99% 双侧容差区间：正态 Howe 近似区间 + k 因子 + 非参数 [min, max]（行内标出实际达到的置信度） |
+| `tolerance` | 表格行 | 95%/99% 双侧容差区间：正态**精确**因子区间 + k 因子 + 非参数 [min, max]（行内标出实际达到的置信度） |
 | `fit_all` | 表格行 | 概率图 Mean / Std Dev + 95% CI、`Best Fit (AICc)`、`-2LogLike`、AICc、其余分布 AICc 升序、Weibull α / β |
 
 > 开关名与图型名故意解耦：`probability` 是**图**，`fit_all` 才是那批**行**
@@ -161,12 +161,20 @@ GUI 的「扩展报表：箱线图 / CDF / 概率图 / 容差区间 / Fit All」
 - **AD p 值口径**：scipy 表插值 p 值（上限 0.15），**不等于** JMP/Minitab 的
   Stephens 解析 p 值；以 A² 统计量为权威，详见 `tests/golden/manifest.json`。
 - **Pp/Ppk 口径**：整体 σ，与报表现有 Cp/Cpk 的 σ 定义不同，不要直接比较数值。
-- **容差区间口径**：正态区间用 Howe / Wald-Wolfowitz **近似**因子
-  `k = √((n-1)(1+1/n)·z²((1+p)/2) / χ²(α, n-1))`，不是精确的 Odeh/Howe 或
-  非中心 t 方法，行标签里的 "Howe" 就是提醒。非参数区间是分布无关的
+- **容差区间口径**：正态区间用**精确双侧因子** k —— Odeh-Owen 积分方程
+  `γ(k) = ∫φ(u)·χ²sf(df·d*(u)²/k², df) du = conf` 的数值根
+  （400 点 Gauss-Legendre 求积 + Brent 求根，`d*(u)` 解
+  `Φ(s+d)−Φ(s−d)=p` 并缓存），**不是** Howe / Wald-Wolfowitz 闭式近似。
+  已对公开 Odeh-Owen 精确因子表 57 点（n=5..1000，p=0.90/0.95/0.99，
+  conf=0.95/0.99）逐一吻合到表格舍入，并经独立蒙特卡洛确证
+  （`tests/test_inference.py`）。Howe 近似只在代码里保留为 `k_howe` 作对照：
+  在报告工况点 (n=156, p=0.99, conf=0.95) 它**反保守**——实际置信度
+  0.9496 < 名义 0.95，这正是 2026-12-01 切换到精确解的原因
+  （`manifest.decisions['tolerance_exact_odeh_owen']`）。非参数区间是分布无关的
   [min, max]，其置信度 `1 - n·p^(n-1) + (n-1)·p^n` 随 n 增长很慢
   （99% 覆盖需 n≈630 才达 95% 置信），所以行内直接标出实际置信度，
-  避免小样本下被误读为 95%。两者均**不是 JMP 对标值**。
+  避免小样本下被误读为 95%。精确因子解的是「双侧正态容差因子」的数学定义，
+  与 JMP 的报表实现无对照，**不宣称 JMP 对标**。
 - **概率图置信带口径**：delta 法 `se(Q(p)) = √(gᵀΣg)`，Σ 取数值观测 Fisher
   信息（BFGS 数值 Hessian）之逆，**只含参数不确定性**，不含 JMP 置信带里的
   次序统计量项 `p(1-p)/n`，因此比 JMP 略窄。这是自研口径，**不是 JMP 对标值**。
@@ -383,6 +391,17 @@ exe **75.8 MB**（79,480,087 字节）。实机验证 `normal_n156` 与 `with_ou
 三者 **sha256 完全一致**（`debe0b96…38977` / `f77a2f43…`）。
 exe 版本资源 `FileVersion` / `ProductVersion` = **1.3.1.0**。交付版默认启用
 **7 项**扩展报表（与 v1.3 相同，本次只改统计口径，未增删功能）。
+
+**v1.4.0.0 重建实测（2026-12-01，容差因子切精确解）**：容差报表行的数值与
+标签变化（Howe → Exact），必须重打包。归档 v1.3.1.0 →
+`dist/_archive/分布报表生成器_v1.3.1.0_type6_howe.exe`，重建约 86 s，
+exe **75.8 MB**（79,483,319 字节）。实机验证：全部 26 个基线 case 用 exe
+出图，default 与 `--no-extras` 两套均与源码基线
+`png_baseline.json` / `png_baseline_classic.json` **逐字节一致**
+（`normal_n156` default `6b0d88b4…c14474`）；非法 `--extras bogus`
+rc=2 并提示可用项；未生成 `jmp_dist_error.log`。exe 版本资源
+`FileVersion` / `ProductVersion` = **1.4.0.0**。功能集合不变（仍 7 项
+默认全开），本次只改容差因子的统计口径。
 
 **回归基准**：`tests/baseline_summary.csv` 是 316 个真实单元的全字段汇总，
 由 `tests/generate_baseline_summary.py` 可复现生成（改统计口径后用它

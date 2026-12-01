@@ -87,16 +87,116 @@ def test_extended_stats_matches_golden(case):
 def test_intervals_monotonic():
     v = _values(next(c for c in CASES if c["id"] == "normal_n156"))
     base = inf.intervals(v, conf=0.95, coverage=0.99)
-    k_base = base["tolerance_normal"]["k_howe"]
+    k_base = base["tolerance_normal"]["k_exact"]
     assert math.isfinite(k_base) and k_base > 0
 
     assert inf.intervals(v, conf=0.95, coverage=0.999)[
-        "tolerance_normal"]["k_howe"] > k_base
+        "tolerance_normal"]["k_exact"] > k_base
     assert inf.intervals(v, conf=0.99, coverage=0.99)[
-        "tolerance_normal"]["k_howe"] > k_base
+        "tolerance_normal"]["k_exact"] > k_base
     # Larger n -> tighter factor (closer to z((1+p)/2)).
-    assert inf.intervals(v[:30])["tolerance_normal"]["k_howe"] > k_base
+    assert inf.intervals(v[:30])["tolerance_normal"]["k_exact"] > k_base
     assert k_base > 2.5758  # asymptotic z(0.995)
+
+
+# --------------------------------------------------------------------------
+# Exact two-sided tolerance factor: published-table + definitional checks
+# --------------------------------------------------------------------------
+# Published exact factors for two-sided normal tolerance intervals
+# (solutions of the Odeh-Owen integral equation). Source: clinicalbiostats
+# normal tolerance interval factor table, which states the values are exact
+# Odeh-Owen solutions and explicitly contrasts them with Howe's
+# approximation (3.379 Howe vs 3.393 exact at n=10, P=0.95, conf=0.95).
+# Tables carry 3 decimals, hence the 6e-4 acceptance band below.
+TOL_TABLE_95 = {
+    (5, 0.90): 4.291, (5, 0.95): 5.077, (5, 0.99): 6.598,
+    (10, 0.90): 2.856, (10, 0.95): 3.393, (10, 0.99): 4.437,
+    (15, 0.90): 2.492, (15, 0.95): 2.965, (15, 0.99): 3.885,
+    (20, 0.90): 2.319, (20, 0.95): 2.760, (20, 0.99): 3.621,
+    (25, 0.90): 2.215, (25, 0.95): 2.638, (25, 0.99): 3.462,
+    (30, 0.90): 2.145, (30, 0.95): 2.555, (30, 0.99): 3.355,
+    (50, 0.90): 1.999, (50, 0.95): 2.382, (50, 0.99): 3.129,
+    (60, 0.90): 1.960, (60, 0.95): 2.335, (60, 0.99): 3.068,
+    (100, 0.90): 1.875, (100, 0.95): 2.234, (100, 0.99): 2.936,
+    (150, 0.90): 1.826, (150, 0.95): 2.176, (150, 0.99): 2.859,
+    (200, 0.90): 1.798, (200, 0.95): 2.143, (200, 0.99): 2.816,
+    (300, 0.90): 1.767, (300, 0.95): 2.106, (300, 0.99): 2.767,
+    (500, 0.90): 1.737, (500, 0.95): 2.070, (500, 0.99): 2.721,
+    (1000, 0.90): 1.709, (1000, 0.95): 2.036, (1000, 0.99): 2.676,
+}
+TOL_TABLE_99 = {
+    (10, 0.90): 3.617, (10, 0.95): 4.294, (10, 0.99): 5.610,
+    (15, 0.90): 2.967, (15, 0.95): 3.529, (15, 0.99): 4.621,
+    (25, 0.90): 2.506, (25, 0.95): 2.984, (25, 0.99): 3.915,
+    (30, 0.90): 2.394, (30, 0.95): 2.851, (30, 0.99): 3.742,
+    (100, 0.90): 1.978, (100, 0.95): 2.357, (100, 0.99): 3.098,
+}
+
+
+def test_k_tolerance_exact_matches_published_tables():
+    pytest.importorskip("scipy", reason="needs scipy")
+    from pmj.stats import scipy_ref as ref
+
+    for table, conf in ((TOL_TABLE_95, 0.95), (TOL_TABLE_99, 0.99)):
+        for (n, p), published in table.items():
+            got = ref.k_tolerance_exact(n, p, conf)
+            assert abs(got - published) <= 6e-4, (
+                f"n={n} p={p} conf={conf}: computed {got} vs published "
+                f"{published} (table rounds to 3 decimals)")
+
+
+def test_k_tolerance_exact_solves_its_defining_equation():
+    pytest.importorskip("scipy", reason="needs scipy")
+    from pmj.stats import scipy_ref as ref
+
+    for n, p, conf in [(10, 0.95, 0.95), (25, 0.99, 0.95),
+                       (156, 0.99, 0.95), (10, 0.99, 0.99),
+                       (60, 0.90, 0.99)]:
+        k = ref.k_tolerance_exact(n, p, conf)
+        assert ref.tolerance_gamma(k, n, p) == pytest.approx(conf, abs=1e-9)
+
+
+def test_k_tolerance_monte_carlo():
+    """Independent MC check of gamma(k) and of the root it produces."""
+    pytest.importorskip("scipy", reason="needs scipy")
+    import numpy as np
+    from scipy import special
+
+    from pmj.stats import scipy_ref as ref
+
+    rng = np.random.default_rng(20261201)
+    for n, p in [(10, 0.95), (156, 0.99)]:
+        k = ref.k_tolerance_exact(n, p, 0.95)
+        reps, hit, done = 200_000, 0, 0
+        while done < reps:
+            m = min(50_000, reps - done)
+            U = rng.normal(size=m)
+            V = rng.chisquare(n - 1, size=m)
+            s = U / math.sqrt(n)
+            d = k * np.sqrt(V / (n - 1))
+            content = special.ndtr(s + d) - special.ndtr(s - d)
+            hit += int(np.count_nonzero(content >= p))
+            done += m
+        frac = hit / reps
+        se = math.sqrt(frac * (1 - frac) / reps)
+        assert abs(frac - 0.95) <= 4 * se, f"MC {frac} vs 0.95 (se {se})"
+
+
+def test_howe_differs_from_exact_and_direction():
+    """The Howe closed form is NOT conservative: it undershoots the nominal
+    confidence at the report's operating point (n=156, p=0.99)."""
+    pytest.importorskip("scipy", reason="needs scipy")
+    from pmj.stats import scipy_ref as ref
+
+    ke = ref.k_tolerance_exact(156, 0.99, 0.95)
+    kh = ref.k_tolerance_howe(156, 0.99, 0.95)
+    assert ke != kh
+    assert kh < ke  # Howe factor smaller -> actual confidence below nominal
+    assert ref.tolerance_gamma(kh, 156, 0.99) < 0.95
+    # ... while it over-shoots for small n with very high coverage:
+    ke10 = ref.k_tolerance_exact(10, 0.99, 0.95)
+    kh10 = ref.k_tolerance_howe(10, 0.99, 0.95)
+    assert kh10 > ke10
 
 
 def test_nonparametric_tolerance_confidence():

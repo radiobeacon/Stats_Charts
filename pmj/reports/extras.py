@@ -117,9 +117,9 @@ def compute_extra_rows(features, ctx) -> list[Row]:
 def _tolerance_rows(inf, ctx) -> list[Row]:
     """Two-sided 95%/99% tolerance intervals (normal + non-parametric).
 
-    The normal interval uses the Howe/Wald-Wolfowitz approximate factor -
-    the label keeps the word "Howe" so nobody reads it as the exact
-    Odeh/Howe / non-central-t method. The non-parametric row is
+    The normal interval uses the exact two-sided tolerance factor (root of
+    the Odeh-Owen integral equation), not the Howe/Wald-Wolfowitz closed
+    form - the label therefore says "Exact". The non-parametric row is
     distribution-free [min, max]; its achieved confidence is printed inline
     because with small n it silently falls short of the nominal 95%.
     """
@@ -135,7 +135,7 @@ def _tolerance_rows(inf, ctx) -> list[Row]:
         np_text = f"{fmt(npv.get('lower'))} ~ {fmt(npv.get('upper'))}"
     return [
         ("R", ex["Tol_Normal"], f"{fmt(tn.get('lower'))} ~ {fmt(tn.get('upper'))}"),
-        ("R", ex["Tol_k"], fmt(tn.get("k_howe"), 3)),
+        ("R", ex["Tol_k"], fmt(tn.get("k_exact"), 3)),
         ("R", ex["Tol_NP"], np_text),
     ]
 

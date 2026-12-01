@@ -366,7 +366,8 @@ render(DIST_REPORT, table, out_path, size=(1920, 1080))
 **Phase 1 统计层已开工**：`pmj/stats/inference.py` 作为可选运行时门面，把
 `reference_only` 的目标值（AD/Shapiro、5 分布 MLE+AICc、Pp/Ppk/Cpm/DPMO、
 I-MR 与 c4/d2 常数）全部对齐，并新增均值/标准差 CI、预测区间、正态容差
-区间（Howe 近似）、非参数容差区间、单样本 t、迭代 Grubbs，以及能力报告里
+区间（初版 Howe 近似，2026-12-01 已换精确 Odeh-Owen 解，见 §11 第六阶段）、
+非参数容差区间、单样本 t、迭代 Grubbs，以及能力报告里
 组内 σ 与整体 σ 的分离。`tests/test_inference.py` 27 项通过；全量
 `pytest tests/ -q` **58 passed**（当前值）。`import jmp_dist` 的 import 链
 始终不加载 `inference` / `scipy_ref` / `scipy`（有 subprocess 断言守护），
@@ -430,6 +431,8 @@ scipy 只在 `render()` 阶段按需解析。
 | **Phase 1 准备** | **已完成 2026-11-27** | 引入 scipy + 黄金对照数据集 + 含 scipy exe 实测 + 口径决策，见下 |
 | **Phase 1 统计层** | **已完成 2026-11-27** | `inference.py` 可选后端 + `reference_only` 目标值对齐，见下 |
 | Phase 1 图型 / 报表 | **默认开启 2026-11-27 → Phase 1 完结 2026-11-30** | **7 项能力默认全开**（概率图 + Fit All 行 + 容差区间行）+ 含 scipy 交付 exe v1.3.0.0；Phase 1 图表与报表项全部接入 |
+| 真实 JMP 列级对标 + Type 6 | **已完成 2026-11-30** | exe v1.3.1.0；见 §11 第五阶段 |
+| 精确容差因子（Odeh-Owen） | **已完成 2026-12-01** | 报表容差行 Howe → 精确解，对表 57 点 + MC 确证；exe v1.4.0.0；见 §11 第六阶段 |
 | Phase 2 | 待开始 | 量产看板与 SPC |
 | Phase 3 | 按需 | — |
 | Phase 4 | 默认不启动 | — |
@@ -482,7 +485,8 @@ scipy 只在 `render()` 阶段按需解析。
 - `pmj/stats/inference.py`：可选运行时门面。提供 `scipy_available()` /
   `require_scipy()`、`normality()` / `fit_all()` / `control_limits()` /
   `capability()`、`intervals()`（均值/标准差 CI、预测区间、Howe 正态容差
-  区间、非参数容差区间与最小样本量）、`one_sample_t()`、迭代 `grubbs()`、
+  区间（2026-12-01 起已升级为精确 Odeh-Owen 解，见 §11 第六阶段）、
+  非参数容差区间与最小样本量）、`one_sample_t()`、迭代 `grubbs()`、
   `extended_stats()`。scipy 通过 `importlib` **按名字**懒加载 `scipy_ref`，
   所以 PyInstaller 静态分析不会把该模块拉进默认构建；无 scipy 环境下调用
   会抛带安装指引的 `RuntimeError`，而不是深层 `ImportError`。
@@ -710,6 +714,57 @@ CRLF+BOM 版式复现整个文件，`--check` 式重生成而非手改）。
 
 **仍未做**：平台级 JMP 值（需 GUI 渲染，可考虑手动出 JMP journal 再解析，
 或让 JMP 交互式跑一次批处理导出）、Minitab 对标值、精确 Odeh/Howe 容差因子、
+Phase 2 Strip/Wafer Map 看板与 SPC。
+
+### 精确双侧正态容差因子（第六阶段，2026-12-01）
+
+三项独立排期里的 **② Howe 近似 → 精确 Odeh/Howe 容差因子** 落地。
+
+**为什么是正确性修复而不只是精度**：Howe / Wald-Wolfowitz 闭式因子在报告
+工况点 (n=156, p=0.99, conf=0.95) **反保守** —— 用它算出的区间实际只有
+0.9496 的置信度，连名义 0.95 都不满足；误差方向随 n/p 变号
+（n=10, p=0.99 时 Howe 反而偏大）。容差因子是报表对外承诺的置信陈述，
+这条不能将就。
+
+**实现**（`scipy_ref.tolerance_interval`，`inference.intervals()` 委托，
+单一实现，报表与黄金 expected 永不漂移）：利用位置/尺度不变性令
+μ=0、σ=1，`U = √n(x̄−μ)/σ ~ N(0,1)` 与 `V = (n−1)S²/σ² ~ χ²(df)` 独立。
+覆盖率 `C(k,U,V) = Φ(s+d) − Φ(s−d)`（`s=U/√n`，`d=k√(V/df)`）对 V 严格单调
+（`∂C/∂d = φ(s+d)+φ(s−d) > 0`），于是 `{C≥p} ⇔ {V ≥ V*(U)}`，把经典
+Odeh-Owen 二重积分降为一重：
+`γ(k) = ∫ φ(u)·χ²sf(df·d*(u)²/k², df) du`，其中 `d*(u)` 解
+`Φ(s+d)−Φ(s−d)=p`，**与 k 无关，按 (n,p) 缓存**，Brent 求根零积分成本。
+400 点 Gauss-Legendre 求积（u ∈ [−9, 6]，尾质量 ~5e-19）。
+
+**开发中抓到的关键 bug**：Newton 解 `d*(u)` 的导数一度写成 CDF
+`Φ(−(s+d))`，正确是 PDF `φ(s+d)+φ(s−d)`。s=0 处两者数值巧合所以收敛正常，
+掩蔽了错误；s≠0 处迭代停错解，解析报 γ=0.95 而蒙特卡洛（两条独立采样路线）
+都给 0.938（差 18 个标准误）。修正后解析与 MC 吻合。教训：**只验证对称点
+等于没验证**。
+
+**验证（三重，`tests/test_inference.py`）**：① 公开 Odeh-Owen 精确因子表
+57 点（n=5..1000，p=0.90/0.95/0.99，conf=0.95/0.99）逐一吻合到表格三位
+小数舍入（≤5e-4）；② 定义方程残差 `|γ(k*)−conf| < 1e-9`；③ 蒙特卡洛
+±4 SE。Howe 保留为 `k_howe` 仅作对照，并有方向性守卫测试。
+
+**接线与影响**：`theme.LABELS` 行标签 Howe → **Exact**；`extras._tolerance_rows`
+报表行取 `k_exact`；黄金 expected 重生成（新增 `tolerance_interval` 块，
+`--check` 逐字节可复现），manifest 新增 `decisions.tolerance_exact_odeh_owen`
+与 `field_authority["tolerance_interval.*"]`，`verify_scope.reference_only`
+收录该项并说明原因（精确因子只存在于 scipy_ref，零依赖核心无对应实现，
+塞进 verify_golden 会破坏其「裸 numpy 目标机」契约；权威性由对表 + MC
+在 test_inference 侧锚定）。default PNG 基线 26/26 合法重刷（重刷前
+`git stash` 反证 classic 26/26 不受影响）；classic 构建不含容差行，哈希不变。
+316 单元基准 `--expect-only Q1,Q3` 0 差异。四件套全绿 + `pytest -q`
+**70 passed**（+4）。
+
+**红线**：精确因子解的是「双侧正态容差因子」的数学定义，已被公开权威表与
+MC 双重确证，但**与 JMP 报表实现无对照，不宣称 JMP 对标**。
+
+**exe 重建 v1.4.0.0**：精确因子改变交付报表输出（Tol Int 行数值与标签），
+必须重打包。归档 v1.3.1.0 → `dist/_archive/分布报表生成器_v1.3.1.0_type6_howe.exe`。
+
+**仍未做**：平台级 JMP 值、Minitab 对标值、
 Phase 2 Strip/Wafer Map 看板与 SPC。
 
 ---

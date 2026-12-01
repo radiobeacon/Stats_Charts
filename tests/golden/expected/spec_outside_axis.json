@@ -813,6 +813,20 @@
     },
     "constants_note": "c4 from gamma functions; d2 from numerical integration of the range expectation. A2/D3/D4 for n>2 are computed in Phase 2; D4(n=2)=3.267 is the published table value."
   },
+  "tolerance_interval": {
+    "n": 156,
+    "conf": 0.95,
+    "coverage": 0.99,
+    "mean": 50.16600651258782,
+    "sd": 2.4987815928094093,
+    "k_exact": 2.852925683277566,
+    "lower": 43.03716832956063,
+    "upper": 57.29484469561501,
+    "k_howe": 2.8522824911266866,
+    "howe_minus_exact": -0.0006431921508793792,
+    "achieved_conf_at_howe_k": 0.9496163203051806,
+    "method": "Exact two-sided normal tolerance factor: root of gamma(k) = INT phi(u) chi2_sf(df*d*(u)^2/k^2, df) du = conf, where d*(u) solves Phi(s+d)-Phi(s-d)=coverage. Odeh-Owen integral equation, solved numerically. NOT the Wald-Wolfowitz/Howe closed form (kept as k_howe for contrast; it is slightly anti-conservative)."
+  },
   "histogram_fd_bins": 12,
   "jmp_reference": {
     "descriptives": {

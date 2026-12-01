@@ -18,12 +18,15 @@ here are validated field-by-field against ``tests/golden/expected/*.json``
 by ``tests/test_inference.py``. New in this module (not yet in scipy_ref):
 
   * mean / sd confidence intervals, prediction intervals
-  * normal tolerance intervals (Howe approximation) and non-parametric ones
+  * non-parametric tolerance intervals
   * one-sample t test, iterative two-sided Grubbs outlier test
   * capability report that separates within-sigma and overall-sigma indices
 
+The two-sided normal tolerance factor is NOT computed here - it is delegated
+to ``scipy_ref.tolerance_interval`` (exact Odeh-Owen root) so the report and
+the golden expectations share one implementation.
+
 Known limits (do not silently "fix" these without a JMP/Minitab reference):
-  * the Howe k factor is an approximation, not the exact Odeh/Howe solution;
   * AD p-values are scipy variants, not Stephens (1974) analytic p-values;
   * Cp/Cpk in the current report use the overall sample sd (ddof=1), while
     Minitab defines within-sigma Cp/Cpk and overall-sigma Pp/Ppk.
@@ -369,14 +372,22 @@ def intervals(values, *, conf: float = 0.95, coverage: float = 0.99,
           if n > 1 else float("nan"))
     pred = (mean - hw, mean + hw) if n > 1 else (None, None)
 
-    # Howe / Wald-Wolfowitz two-sided normal tolerance factor (approximate).
-    z = float(st.norm.ppf((1.0 + coverage) / 2.0))
-    df = n - 1
-    chi_alpha = float(st.chi2.ppf(alpha, df)) if n > 1 else float("nan")
-    k_howe = (math.sqrt(df * (1.0 + 1.0 / n) * z ** 2 / chi_alpha)
-              if n > 1 and chi_alpha > 0 else float("nan"))
-    tol = (mean - k_howe * sd, mean + k_howe * sd) if math.isfinite(k_howe) \
-        else (None, None)
+    # Two-sided normal tolerance interval, delegating to the authoritative
+    # Odeh-Owen solution in scipy_ref (single implementation - the report and
+    # the golden expectations can never drift apart from each other).
+    ref = _ref()
+    tn = ref.tolerance_interval(v, conf=conf, coverage=coverage)
+    k_exact = tn["k_exact"]
+    k_howe = tn["k_howe"]
+    tol = (tn["lower"], tn["upper"]) if math.isfinite(k_exact) else (None, None)
+    tol_norm = {
+        "level": conf, "coverage": coverage,
+        "k_exact": k_exact, "lower": tol[0], "upper": tol[1],
+        "k_howe": k_howe,
+        "howe_minus_exact": tn["howe_minus_exact"],
+        "achieved_conf_at_howe_k": tn["achieved_conf_at_howe_k"],
+        "method": tn["method"],
+    }
 
     # Exact non-parametric interval: [min, max] covers C ~ Beta(n-1, 2).
     nonparam_conf = (float(st.beta.sf(coverage, n - 1, 2))
@@ -392,13 +403,7 @@ def intervals(values, *, conf: float = 0.95, coverage: float = 0.99,
             "note": ("k_future=1 is a single future observation; larger k "
                      "is the mean of k future observations"),
         },
-        "tolerance_normal": {
-            "level": conf, "coverage": coverage, "k_howe": k_howe,
-            "lower": tol[0], "upper": tol[1],
-            "method": ("Howe/Wald-Wolfowitz approximation: "
-                       "k = sqrt( (n-1)(1+1/n) z^2((1+p)/2) / chi2(alpha, n-1) ). "
-                       "Approximate, NOT the exact Odeh/Howe factor."),
-        },
+        "tolerance_normal": tol_norm,
         "tolerance_nonparametric": {
             "level": conf, "coverage": coverage,
             "lower": float(np.min(v)), "upper": float(np.max(v)),

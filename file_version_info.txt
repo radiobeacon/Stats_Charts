@@ -5,8 +5,8 @@
 
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 3, 1, 0),
-    prodvers=(1, 3, 1, 0),
+    filevers=(1, 4, 0, 0),
+    prodvers=(1, 4, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -21,12 +21,12 @@ VSVersionInfo(
           '040904B0',
           [StringStruct('CompanyName', 'PMJ'),
            StringStruct('FileDescription', 'JMP-style Distribution Report Generator'),
-           StringStruct('FileVersion', '1.3.1.0'),
+           StringStruct('FileVersion', '1.4.0.0'),
            StringStruct('InternalName', 'jmp_dist'),
            StringStruct('LegalCopyright', 'Copyright (C) 2026'),
            StringStruct('OriginalFilename', 'dist_report.exe'),
            StringStruct('ProductName', 'Distribution Report Generator'),
-           StringStruct('ProductVersion', '1.3.1.0')])
+           StringStruct('ProductVersion', '1.4.0.0')])
       ]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]

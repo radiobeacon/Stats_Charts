@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "created_utc": "2026-11-30T09:59:54+00:00",
+  "created_utc": "2026-12-01T01:19:16+00:00",
   "generator": "tests/golden/generate_golden.py",
   "regenerate_command": "python tests/golden/generate_golden.py --force",
   "check_command": "python tests/golden/generate_golden.py --check",
@@ -33,6 +33,7 @@
     "distribution_fit.*": "SCIPY_AUTHORITATIVE (MLE + AIC/AICc)",
     "capability_extra.*": "SCIPY_AUTHORITATIVE (closed-form)",
     "control_chart.*": "SCIPY_AUTHORITATIVE (gamma / numerical integration)",
+    "tolerance_interval.*": "SCIPY_AUTHORITATIVE - exact two-sided normal tolerance factor: numerical root of the Odeh-Owen integral equation gamma(k) = INT phi(u) chi2_sf(df*d*(u)^2/k^2, df) du = conf (Gauss-Legendre quadrature + Brent). EXTERNALLY VERIFIED 2026-12-01 against the published Odeh-Owen exact-factor tables (57 points, n=5..1000, p=0.90/0.95/0.99, conf=0.95/0.99, agree within table rounding) and by independent Monte Carlo (tests/test_inference.py). The Howe/Wald-Wolfowitz closed form is kept only as k_howe for contrast - it is slightly anti-conservative at the report operating point (n=156, p=0.99, conf=0.95: achieved confidence 0.9496 < 0.95).",
     "quantiles.*": "JMP_VERIFIED - Type 6 (Weibull), matches real JMP 16 point-for-point",
     "histogram_fd_bins": "CONVENTION_SNAPSHOT (FD + 6..24 clamp)",
     "implementation_snapshot.*": "IMPLEMENTATION_SNAPSHOT (regression guard)",
@@ -54,9 +55,10 @@
       "normality",
       "distribution_fit",
       "capability_extra",
-      "control_chart"
+      "control_chart",
+      "tolerance_interval"
     ],
-    "reference_only_reason": "Phase 1/2 features are not implemented yet; the values are pre-computed targets for those implementations."
+    "reference_only_reason": "normality / distribution_fit / capability_extra / control_chart are pre-computed targets for Phase 1/2 implementations not yet in the dependency-free core. tolerance_interval IS implemented and used by the report, but the exact factor lives only in scipy_ref (no dependency-free counterpart exists), so comparing it here would force verify_golden.py to import scipy and break its bare-numpy target-machine contract. Its authority is instead established out-of-band: published Odeh-Owen exact tables (57 points) + Monte Carlo, asserted in tests/test_inference.py."
   },
   "known_traps": [
     "Quantile interpolation: JMP weighted average vs Minitab vs numpy linear; extreme percentiles may take min/max.",
@@ -106,6 +108,22 @@
       "phase1_report_rule": "Phase 1 报表改造时，n<5 的 Skewness / Kurtosis 行显示 n/a (N<5)，不显示数值；这是展示层规则，不改统计核心。",
       "verification": "verify_golden.py 将该差异分类为 KNOWN_BOUNDARY (已接受的口径差异)，--strict 仍可强制视为失败。",
       "note_2026_11_30": "本决策只涉及 G1/G2，至今未被推翻：Skew / Kurt 在 316 单元基准上逐字节未变。但同日 decisions['quantile_type6'] 改变了 Q1/Q3，tests/baseline_summary.csv 因此重生成 —— 『不改任何已验收输出』对这**两列**已被有意豁免。"
+    },
+    {
+      "id": "tolerance_exact_odeh_owen",
+      "decided": "2026-12-01",
+      "question": "双侧正态容差因子继续用 Howe/Wald-Wolfowitz 闭式近似，还是换成精确解？",
+      "decision": "报表与 scipy_ref.tolerance_interval 一律使用精确因子 k_exact：Odeh-Owen 积分方程 gamma(k) = INT phi(u) chi2_sf(df*d*(u)^2/k^2, df) du = conf 的数值根（400 点 Gauss-Legendre 求积 + Brent 求根，d*(u) 缓存复用）。Howe 闭式保留为 k_howe 仅作对照，不再参与任何输出。",
+      "evidence": "与公开 Odeh-Owen 精确因子表 57 点（n=5..1000，p=0.90/0.95/0.99，conf=0.95/0.99）逐一吻合到表格三位小数舍入（<=5e-4）；独立蒙特卡洛（两条采样路线）确认 gamma(k_exact) 命中名义置信度（解析 0.9499999999999853）。实现细节修正记录：Newton 求解 d*(u) 的导数必须是 PDF phi(s+d)+phi(s-d)，不是 CDF —— s=0 处两者巧合，写错会被掩蔽。",
+      "impact": [
+        "n<5 之外的方向随工况变号：报告工况点 (n=156, p=0.99, conf=0.95) Howe 反保守 —— k_howe=2.852282 < k_exact=2.852926，实际置信度 0.9496 < 名义 0.95；n=10, p=0.99 时 Howe 反而偏大。",
+        "报表行标签 Howe → Exact（theme.LABELS rows_ext Tol_Normal/Tol_k），default PNG 基线因此合法重刷；classic（零依赖）构建不含该行，不受影响。"
+      ],
+      "rationale": [
+        "容差因子是报表对外承诺的置信陈述，近似式在报告工况点连名义置信度都不满足，属正确性缺陷而不仅是精度问题。",
+        "精确解无闭式但可数值求根到机器精度，且已被公开权威表与蒙特卡洛双重确证，成本仅一次缓存后的求根。"
+      ],
+      "verification": "tests/test_inference.py：TOL_TABLE_95/TOL_TABLE_99 对表 ±6e-4、定义方程残差 abs 1e-9、MC ±4 SE、Howe 方向性守卫；tests/test_extras.py：报表行取 k_exact 且与 k_howe 在第 3 位小数可分辨。"
     },
     {
       "id": "scipy_runtime_packaging",

@@ -420,6 +420,179 @@ def distribution_fit(v: np.ndarray) -> dict:
 
 
 # --------------------------------------------------------------------------
+# Tolerance intervals (exact two-sided normal factor)
+# --------------------------------------------------------------------------
+# The delivered report needs x_bar +- k*S such that the interval covers at
+# least a fraction ``p`` of the population with probability ``conf``. That
+# k has a closed-form *approximation* (Wald-Wolfowitz / Howe) but the exact
+# value is the root of an integral equation (Odeh & Owen 1980).
+#
+# Derivation (location/scale invariant -> set mu=0, sigma=1):
+#     U = sqrt(n) (xbar - mu) / sigma ~ N(0,1)
+#     V = (n - 1) S^2 / sigma^2       ~ chi2(df = n-1),  U and V independent
+#     content C(k, U, V) = Phi(s + d) - Phi(s - d)
+#         with s = U / sqrt(n),  d = k * sqrt(V / df)
+#     confidence gamma(k) = P( C >= p )
+#
+# dC/dd = phi(s + d) + phi(s - d) > 0, so C is strictly increasing in V and
+# the event {C >= p} is exactly {V >= V*(U)}:
+#     V*(u) = df * d*(u)^2 / k^2,  d*(u) solves Phi(s+d) - Phi(s-d) = p
+#     gamma(k) = INT phi(u) * chi2_sf( df * d*(u)^2 / k^2 , df ) du
+# d*(u) does not depend on k, so it is computed once per (n, p) and reused
+# across the root solve.
+#
+# Validation (tests/test_inference.py):
+#   * 57 published exact table points (two-sided, conf .95/.99, p .90/.95/.99,
+#     n 5..1000) reproduced to <= 5e-4 = the tables' own 3-decimal rounding;
+#   * brute-force Monte Carlo of the definition agrees within sampling error;
+#   * gamma(k*) hits the nominal confidence to ~1e-12.
+_TOL_CACHE: dict[tuple[int, float], tuple] = {}
+
+
+def _phi_arr(x):
+    return np.exp(-0.5 * np.asarray(x, dtype=float) ** 2) / math.sqrt(2.0 * math.pi)
+
+
+def _dstar_grid(s, p: float) -> np.ndarray:
+    """Newton solve for the unique d >= 0 with Phi(s+d) - Phi(s-d) = p.
+
+    The derivative w.r.t. d is phi(s+d) + phi(s-d) - strictly positive, so
+    the root is unique and Newton converges from d=2. Underflow of that
+    derivative (far tails) is handled by freezing the step, not dividing.
+    """
+    s = np.asarray(s, dtype=float)
+    from scipy import special
+
+    d = np.full(s.shape, 2.0)
+    for _ in range(200):
+        c = special.ndtr(s + d) - special.ndtr(s - d) - p
+        dc = _phi_arr(s + d) + _phi_arr(s - d)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            step = np.where(dc > 0.0, c / dc, 0.0)
+        d = np.clip(d - step, 0.0, 60.0)
+        if np.max(np.abs(step)) < 1e-15:
+            break
+    return d
+
+
+def _tol_cache(n: int, p: float):
+    """Fixed Gauss-Legendre nodes for gamma(k): (weight*phi(u), df*d*^2)."""
+    key = (n, p)
+    hit = _TOL_CACHE.get(key)
+    if hit is not None:
+        return hit
+    from numpy.polynomial.legendre import leggauss
+
+    x, w = leggauss(400)
+    lo, hi = -9.0, 6.0
+    u = 0.5 * (hi - lo) * x + 0.5 * (hi + lo)
+    wu = 0.5 * (hi - lo) * w * _phi_arr(u)
+    vstar = (n - 1) * _dstar_grid(u / math.sqrt(n), p) ** 2
+    _TOL_CACHE[key] = (wu, vstar)
+    return _TOL_CACHE[key]
+
+
+def tolerance_gamma(k: float, n: int, p: float) -> float:
+    """Confidence that xbar +- k*S covers at least fraction p of N(mu, sd).
+
+    This is the defining integral of the exact two-sided tolerance factor;
+    ``k_tolerance_exact`` is its inverse. Returns NaN for n < 2 or k <= 0.
+    """
+    if n < 2 or not (k > 0):
+        return float("nan")
+    from scipy import stats
+
+    wu, vstar = _tol_cache(int(n), float(p))
+    return float(np.dot(wu, stats.chi2.sf(vstar / (k * k), n - 1)))
+
+
+def k_tolerance_howe(n: int, p: float, conf: float) -> float:
+    """Wald-Wolfowitz / Howe closed-form approximation of the factor.
+
+    Kept only as a labelled contrast: it is NOT conservative in general.
+    At the report's operating point (n=156, p=0.99, conf=0.95) it yields an
+    actual confidence of ~0.9496, i.e. slightly anti-conservative.
+    """
+    from scipy import stats
+
+    if n < 2:
+        return float("nan")
+    z = float(stats.norm.ppf((1.0 + p) / 2.0))
+    df = n - 1
+    chi = float(stats.chi2.ppf(1.0 - conf, df))
+    if chi <= 0:
+        return float("nan")
+    return math.sqrt(df * (1.0 + 1.0 / n) * z * z / chi)
+
+
+_K_EXACT_CACHE: dict[tuple[int, float, float], float] = {}
+
+
+def k_tolerance_exact(n: int, p: float, conf: float) -> float:
+    """Exact two-sided normal tolerance factor: the root of gamma(k) = conf.
+
+    Depends only on (n, p, conf) - never on the data - so it is memoised.
+    """
+    from scipy.optimize import brentq
+
+    if n < 2:
+        return float("nan")
+    if not (0.0 < conf < 1.0) or not (0.0 < p < 1.0):
+        raise ValueError("conf and p must both be in (0, 1)")
+    key = (int(n), float(p), float(conf))
+    hit = _K_EXACT_CACHE.get(key)
+    if hit is not None:
+        return hit
+
+    from scipy import stats
+
+    wu, vstar = _tol_cache(key[0], key[1])
+    df = key[0] - 1
+
+    def g(k):
+        return float(np.dot(wu, stats.chi2.sf(vstar / (k * k), df))) - conf
+
+    z = float(stats.norm.ppf((1.0 + p) / 2.0))
+    k_lo, k_hi = z, k_tolerance_howe(n, p, conf) * 1.10
+    while g(k_lo) > 0.0 and k_lo > z * 0.01:
+        k_hi, k_lo = k_lo, k_lo * 0.5
+    while g(k_hi) < 0.0:
+        k_hi *= 1.2
+    root = float(brentq(g, k_lo, k_hi, xtol=1e-13, rtol=8.9e-16))
+    _K_EXACT_CACHE[key] = root
+    return root
+
+
+def tolerance_interval(v: np.ndarray, conf: float = 0.95,
+                       coverage: float = 0.99) -> dict:
+    """Two-sided normal tolerance interval with the exact Odeh-Owen factor."""
+    n = int(v.size)
+    mean = float(np.mean(v))
+    sd = float(np.std(v, ddof=1)) if n > 1 else float("nan")
+    k = k_tolerance_exact(n, coverage, conf) if n > 1 else float("nan")
+    k_hw = k_tolerance_howe(n, coverage, conf) if n > 1 else float("nan")
+    ok = math.isfinite(k) and math.isfinite(sd)
+    return {
+        "n": n, "conf": conf, "coverage": coverage,
+        "mean": mean, "sd": sd,
+        "k_exact": k,
+        "lower": mean - k * sd if ok else float("nan"),
+        "upper": mean + k * sd if ok else float("nan"),
+        "k_howe": k_hw,
+        "howe_minus_exact": (k_hw - k if math.isfinite(k_hw) and ok
+                             else float("nan")),
+        "achieved_conf_at_howe_k": (tolerance_gamma(k_hw, n, coverage)
+                                    if math.isfinite(k_hw) else float("nan")),
+        "method": ("Exact two-sided normal tolerance factor: root of "
+                   "gamma(k) = INT phi(u) chi2_sf(df*d*(u)^2/k^2, df) du = "
+                   "conf, where d*(u) solves Phi(s+d)-Phi(s-d)=coverage. "
+                   "Odeh-Owen integral equation, solved numerically. NOT the "
+                   "Wald-Wolfowitz/Howe closed form (kept as k_howe for "
+                   "contrast; it is slightly anti-conservative)."),
+    }
+
+
+# --------------------------------------------------------------------------
 # SPC constants (Phase 2 landing zone)
 # --------------------------------------------------------------------------
 def c4(n: int) -> float:
@@ -497,6 +670,7 @@ def compute_all(v: np.ndarray, lsl=None, usl=None, seed: int = 20261127,
                      "Pp/Ppk. This is a known Phase 1 decision point."),
         },
         "control_chart": control_chart(v),
+        "tolerance_interval": tolerance_interval(v),
         "histogram_fd_bins": histogram_fd_bins(v),
         "jmp_reference": None,
         "minitab_reference": None,

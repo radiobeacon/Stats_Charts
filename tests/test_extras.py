@@ -235,16 +235,21 @@ def test_tolerance_rows_match_intervals():
     iv = inf.intervals(ds.values)
     tn, npv = iv["tolerance_normal"], iv["tolerance_nonparametric"]
 
-    assert rows["95%/99% Tol Int (Normal, Howe)"] == \
+    assert rows["95%/99% Tol Int (Normal, Exact)"] == \
         f"{tn['lower']:.3f} ~ {tn['upper']:.3f}"
-    assert rows["  Howe tolerance factor k"] == f"{tn['k_howe']:.3f}"
+    assert rows["  Exact tolerance factor k"] == f"{tn['k_exact']:.3f}"
     # Non-parametric row carries its achieved confidence inline.
     assert rows["95%/99% Tol Int (Non-parametric)"] == \
         (f"{npv['lower']:.3f} ~ {npv['upper']:.3f}"
          f"  (conf {npv['achieved_confidence'] * 100.0:.1f}%)")
     # Sanity: k>1 and the normal interval is inside the sample range's spread
     # of mean +/- k*sd with sd>0; confidence must be 1.0 at n=156 for p=0.99.
-    assert tn["k_howe"] > 1.0
+    assert tn["k_exact"] > 1.0
+    # The row must print the EXACT factor, not the Howe closed form. At
+    # n=156 / p=0.99 they differ in the 3rd decimal (2.853 vs 2.852), so a
+    # silent revert to Howe fails this assertion.
+    assert f"{tn['k_exact']:.3f}" != f"{tn['k_howe']:.3f}"
+    assert rows["  Exact tolerance factor k"] != f"{tn['k_howe']:.3f}"
     # n=156 is well below the ~630 needed for [min,max] to reach 95% confidence
     # at 99% coverage, which is exactly why the row prints its own confidence
     # instead of implying the nominal 95%.

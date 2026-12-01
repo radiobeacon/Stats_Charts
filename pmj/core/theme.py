@@ -78,11 +78,13 @@ LABELS = {
         "M2LogLike": "-2LogLike",
         "AICc": "AICc",
         "Weibull": "Weibull α / β",
-        # Tolerance intervals. "Howe" stays in the label on purpose: the
-        # factor is the Howe/Wald-Wolfowitz approximation, not the exact
-        # Odeh/Howe or non-central-t method, and the figure says so.
-        "Tol_Normal": "95%/99% Tol Int (Normal, Howe)",
-        "Tol_k": "  Howe tolerance factor k",
+        # Tolerance intervals. "Exact" is the claim we can back up: the
+        # factor is the root of the Odeh-Owen integral equation, validated
+        # against published exact tables and Monte Carlo (see scipy_ref).
+        # It replaced the Howe/Wald-Wolfowitz closed form on 2026-12-01 -
+        # Howe is *not* conservative (it undershoots at our operating point).
+        "Tol_Normal": "95%/99% Tol Int (Normal, Exact)",
+        "Tol_k": "  Exact tolerance factor k",
         "Tol_NP": "95%/99% Tol Int (Non-parametric)",
     },
     "fit_names": {
