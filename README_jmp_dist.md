@@ -69,6 +69,9 @@ Tcl/Tk、VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个�
 
 # 只要一页多单元看板（316 单元 → 一张 dashboard.png + dashboard_summary.csv）
 分布报表生成器.exe -i D:\data\units_csv -o D:\data\dist_out --dashboard-only --lsl 40 --usl 65
+
+# 单单元 SPC 控制图（I-MR + CUSUM + EWMA + Nelson 判异 → {name}_spc.png）
+分布报表生成器.exe -i X1_Y1.csv --spc -o X1_Y1_dist.png --lsl 40 --usl 65
 ```
 
 | 参数 | 说明 |
@@ -82,6 +85,7 @@ Tcl/Tk、VC++ 与 UCRT 运行库、matplotlib 的完整 `mpl-data`（含 40 个�
 | `--batch` | 输入为目录时批量处理 |
 | `--dashboard` | 批量处理结束后追加一页多单元看板 `dashboard.png` 与 `dashboard_summary.csv`（详见第四·五节） |
 | `--dashboard-only` | 只生成多单元看板，跳过每个单元的单图与 `summary.csv` |
+| `--spc` | 为每个输入 CSV 追加一页 SPC 控制图 `{name}_spc.png`（详见第四·六节） |
 | `--title` | 自定义图表标题 |
 | `--extras` | 扩展报表项，逗号分隔：`boxplot,cdf,probability,ad_p,ppk,tolerance,fit_all,all`；**默认全部开启**，`none` 关闭（详见第四节末） |
 | `--no-extras` | 关闭全部扩展项，回到经典 3 图型（不需要 scipy） |
@@ -227,7 +231,44 @@ GUI 的「扩展报表：箱线图 / CDF / 概率图 / 容差区间 / Fit All」
 
 `units_csv` 316 单元的实际输出示例（最差单元 X8_Y6 已打 × 定位）：
 
-![多单元看板示例](dashboard_units_example.png)
+![多单元看板示例](out/dashboard_units_example.png)
+
+---
+
+## 四·六、SPC 控制图（Phase 2B，`--spc`）
+
+给单个（或批量每个）CSV 追加一页 SPC 控制图 `{name}_spc.png`，图内文字全英文：
+
+- **Individuals（I）图** — 单值序列 + 三条限：`CL = 均值`、
+  `UCL/LCL = 均值 ± 3·σ_within`，其中 **σ_within = MR̄ / d2(2)**（d2(2)=1.128）。
+  Nelson 判异点用红色空心圈标注，标题下方汇总命中点数与规则号
+- **Moving Range（MR）图** — 移动极差 + `UCL = D4(2)·MR̄ = 3.267·MR̄`、`CL = MR̄`
+- **CUSUM 图** — 双侧表格型 CUSUM（标准建议 `k=0.5σ`、`h=4σ`），以 σ_within 标准化，
+  越决策限的点打红圈，判定「小漂移」比 Shewhart 更灵敏
+- **EWMA 图** — `λ=0.2`、`L=2.7`，采用**精确随时间收紧**的方差因子
+  `σ·√(λ/(2-λ)·(1-(1-λ)^{2i}))`（不是直接套用稳态极限，避免前若干点被过控）
+
+口径与验证：
+
+- **I-MR 的 σ_within 与限值与 scipy 权威参考实现一致**：表值 d2(2)=1.128 对
+  scipy 数值积分 1.1283791671 相对偏差约 3.4e-4（业界惯例的表值取整），其余量逐位一致
+  （`tests/test_spc.py::test_imr_matches_scipy_reference` 锁定）。
+- 控制图常数为 **ASTM E2587 / Montgomery 表值**（n=2..10），`tests/test_spc.py`
+  既对表逐值、也用内部恒等式（`A2 = 3/(d2·√n)`）交叉校验。
+- **Nelson 8 条判异**（1984 原版）逐条构造命中序列断言精确落点，受控序列零命中；
+  命中点若同时触发多条规则，数据层保留完整归因（图上按最强规则红圈）。
+- 与看板同为**独立新渲染路径**，不读取也不改动单单元报表与 `summary.csv` 的任何基线。
+
+```
+# 单单元
+分布报表生成器.exe -i X1_Y1.csv --spc -o X1_Y1_dist.png --lsl 40 --usl 65
+# 批量：每出一张单图顺带出一张 SPC
+分布报表生成器.exe -i units_csv -o dist_out --batch --spc --lsl 40 --usl 65
+```
+
+真实最差单元 X8_Y6 的实际输出（I 图 3 个判异点、触发 R1/R2）：
+
+![SPC 控制图示例](out/spc_unit_example.png)
 
 ---
 
@@ -343,6 +384,8 @@ re-export 一遍，因此旧的 `import jmp_dist`、命令行参数、GUI 行为
 | `pmj/reports/distribution.py` | `DIST_REPORT` 定义 + `build_figure` 兼容包装 |
 | `pmj/stats/aggregate.py` | **Phase 2A 多单元聚合核心**：`load_units` / `UnitRecord`（Cpk、超限数、mosaic 坐标）、`rank` / `grid` / `summarize`；零依赖（仅 numpy） |
 | `pmj/reports/dashboard.py` | **Phase 2A 一页式多单元看板**：`build_dashboard` / `generate_dashboard`，独立渲染路径，不触碰单单元基线 |
+| `pmj/stats/spc.py` | **Phase 2B SPC 引擎**：控制图常数表（d2/c4/A2/A3/D3/D4/B3/B4，n=2..10，ASTM 表值）、I-MR / Xbar-R / Xbar-S / P / NP / C / U / CUSUM / EWMA 计算、Nelson 8 条判异；纯函数、零依赖（仅 numpy），不 import matplotlib/scipy |
+| `pmj/reports/spc_report.py` | **Phase 2B 单单元 SPC 一页**：I-MR + CUSUM + EWMA 四面板、判异红圈，`build_spc` / `generate_spc`，独立渲染路径 |
 | `pmj/output.py` | PNG 导出、`summary.csv`、`process_one` |
 | `pmj/gui.py` / `pmj/cli.py` | 中文 GUI、命令行入口 |
 
@@ -459,6 +502,17 @@ default 与 `--no-extras` 图与两套源码基线**逐字节一致**（default
 `--dashboard-only` 在 316 单元目录上 rc=0，产出 `dashboard.png` +
 `dashboard_summary.csv`（最差单元 X8_Y6 居首，Cpk 0.584）；无
 `jmp_dist_error.log`。版本资源 = **1.5.0.0**。
+
+**v1.6.0.0 重建实测（2026-12-01，新增 SPC 控制图）**：交付能力增加
+`--spc`（`pmj/stats/spc.py` 零依赖引擎 + `pmj/reports/spc_report.py`，见
+第四·六节），重打包。归档 v1.5.0.0 →
+`dist/_archive/分布报表生成器_v1.5.0.0_dash.exe`，重建约 96 s，
+exe **75.8 MB**（79,526,823 字节）。实机验证：`normal_n156`（带
+`--lsl 40 --usl 65`）用 exe 出的 default 与 `--no-extras` 图与两套源码基线
+**逐字节一致**（default `6b0d88b4…c14474`、classic `3993aba8…dbf13`）——
+单单元报表零回归；`--spc` 用 exe 产出的 `normal_n156_spc.png` 与源码渲染
+（同 name）**逐字节一致**（`319b69a6…`），证明冻结 bundle 内 `spc` 模块可
+import 且即最终源码；无 `jmp_dist_error.log`。版本资源 = **1.6.0.0**。
 
 **回归基准**：`tests/baseline_summary.csv` 是 316 个真实单元的全字段汇总，
 由 `tests/generate_baseline_summary.py` 可复现生成（改统计口径后用它

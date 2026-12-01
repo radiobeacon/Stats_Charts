@@ -36,6 +36,11 @@ PALETTE = {
     "vacancy": "#c9ced4",
     "oos_clean": "#eaf0f6",
     "accent": "#2c5f96",
+    # Phase 2B SPC charts: violation markers and CUSUM/EWMA traces.
+    "spc_violation": "#d81b1b",
+    "spc_center": "#1f7a4d",
+    "cusum_hi": "#2c5f96",
+    "cusum_lo": "#e08a1e",
 }
 
 LABELS = {
@@ -197,6 +202,32 @@ LABELS = {
         "oos_units": "Units OOS",
         "oos_obs": "Obs OOS",
         "no_spec": "No spec limits - Cp/Cpk and out-of-spec are unavailable",
+    },
+    # Phase 2B SPC control charts (all figure text stays English)
+    "spc": {
+        "title": "Control Charts - {name}",
+        "footer": "JMP-style SPC Control Charts",
+        "i_title": "Individuals Chart",
+        "i_y": "Ball_Value",
+        "mr_title": "Moving Range Chart",
+        "mr_y": "Moving Range",
+        "cusum_title": "CUSUM Chart (k=0.5 sigma, h=4 sigma)",
+        "cusum_y": "Cumulative Sum (sigma units)",
+        "ewma_title": "EWMA Chart (lambda=0.2, L=2.7)",
+        "ewma_y": "EWMA Statistic",
+        "x": "Observation",
+        "ucl": "UCL",
+        "lcl": "LCL",
+        "cl": "CL",
+        "sigma_within": "Sigma (within) = ",
+        "violations": "Nelson violations: ",
+        "none": "none - process in control",
+        "rules_hit": "rules ",
+        "target": "Target",
+        "decision": "Decision limit +/-h",
+        "limits": "Control limits",
+        "cusum_hi": "Upper CUSUM (+)",
+        "cusum_lo": "Lower CUSUM (-)",
     },
 }
 

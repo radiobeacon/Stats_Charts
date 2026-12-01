@@ -29,6 +29,8 @@ def main(argv=None) -> int:
                     help="批量处理结束后追加多单元看板 dashboard.png + dashboard_summary.csv")
     ap.add_argument("--dashboard-only", action="store_true",
                     help="只生成多单元看板，跳过单单元图片与 summary.csv（隐含 --dashboard）")
+    ap.add_argument("--spc", action="store_true",
+                    help="为每个输入 CSV 追加 SPC 控制图 {name}_spc.png（I-MR + CUSUM + EWMA + Nelson 判异）")
     ap.add_argument("--title", default=None, help="自定义标题")
     ap.add_argument("--extras", default=None,
                     help="扩展报表项，逗号分隔：boxplot,cdf,probability,ad_p,"
@@ -87,6 +89,8 @@ def main(argv=None) -> int:
                     rows.append((name, st))
                     print(f"[{i}/{len(files)}] {name}  N={st.n}  Mean={st.mean:.4f}  "
                           f"SD={st.sd:.4f}  Cpk={st.cpk:.3f}")
+                    if args.spc:
+                        _run_spc(f, outdir, size, args)
                 except Exception as e:
                     print(f"[{i}/{len(files)}] FAIL {name}: {e}", file=sys.stderr)
             plt.close(shared)
@@ -109,6 +113,27 @@ def main(argv=None) -> int:
         print(f"N={st.n}  Mean={st.mean:.4f}  SD={st.sd:.4f}  Min={st.min:.3f}  "
               f"Max={st.max:.3f}  Cpk={st.cpk:.3f}  R2={st.r2_normal:.5f}")
         print(f"out -> {out}  ({size[0]}x{size[1]})")
+        if args.spc:
+            _run_spc(files[0], os.path.dirname(out) or ".", size, args)
+    return 0
+
+
+def _run_spc(path, outdir, size, args) -> int:
+    """Phase 2B: one SPC page (I-MR + CUSUM + EWMA) for one unit CSV."""
+    from .data.reader import load_table
+    from .reports.spc_report import generate_spc
+
+    name = os.path.splitext(os.path.basename(path))[0]
+    try:
+        t = load_table(path, args.column)
+        res = generate_spc(t.values, outdir, name=name, size=size)
+    except Exception as e:
+        print(f"spc skip {name}: {e}", file=sys.stderr)
+        return 1
+    rules = ",".join(f"R{r}" for r in res["rules_hit"]) or "none"
+    print(f"spc -> {res['png']}  (n={res['n']}, sigma_within="
+          f"{res['sigma_within']:.4f}, violations={len(res['violation_points'])}"
+          f"{', rules ' + rules if res['rules_hit'] else ''})")
     return 0
 
 

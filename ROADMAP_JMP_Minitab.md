@@ -421,7 +421,7 @@ scipy 只在 `render()` 阶段按需解析。
 
 **已确认（2026-11-27）**：首期范围 **Phase 0 + 1 + 2**；D2 定为 **引入 scipy（方案 B）**。已完成：黄金对照数据集、含 scipy exe 实测（75.5 MB / 26.6 s，代价可接受）、n<5 的 G1/G2 口径决策、Phase 1 统计层可选后端。运行时正式切换到含 scipy 的交付 exe 已随 Phase 1 图型/报表接入一并完成（见 §11）。
 
-**进度（2026-12-01）**：Phase 2 拆为 **2A 多单元看板**（已完成：`aggregate.py` + `dashboard.py` + CLI `--dashboard`，exe v1.5.0.0，见 §11 第七阶段）与 **2B SPC / Strip-Wafer Map**（待开始：控制图 + Nelson 判异 + 热图 + Capability Sixpack）。
+**进度（2026-12-01）**：Phase 2 拆为 **2A 多单元看板**（已完成：`aggregate.py` + `dashboard.py` + CLI `--dashboard`，exe v1.5.0.0，见 §11 第七阶段）与 **2B SPC / Strip-Wafer Map**——其中 **SPC 控制图已完成**（`pmj/stats/spc.py` 零依赖引擎 + `spc_report.py` + CLI `--spc`，I-MR / XBar-R / XBar-S / P / NP / C / U / CUSUM / EWMA + Nelson 8 条，exe v1.6.0.0，见 §11 第八阶段）；**Strip/Wafer Map 热图、Capability Sixpack、Pareto、HTML 索引仍待开始**。
 
 ---
 
@@ -436,7 +436,8 @@ scipy 只在 `render()` 阶段按需解析。
 | 真实 JMP 列级对标 + Type 6 | **已完成 2026-11-30** | exe v1.3.1.0；见 §11 第五阶段 |
 | 精确容差因子（Odeh-Owen） | **已完成 2026-12-01** | 报表容差行 Howe → 精确解，对表 57 点 + MC 确证；exe v1.4.0.0；见 §11 第六阶段 |
 | Phase 2A 多单元看板 | **已完成 2026-12-01** | `aggregate.py` + `dashboard.py` + CLI `--dashboard`；316 单元一页看板（Cpk 排序 / mosaic / 超限 / 最差表），独立渲染路径不动单单元基线；exe v1.5.0.0；见 §11 第七阶段 |
-| Phase 2B SPC / Wafer Map | 待开始 | I-MR / XBar-R / CUSUM / EWMA + Nelson 判异；Strip/Wafer Map 热图、Capability Sixpack |
+| Phase 2B SPC 控制图 | **已完成 2026-12-01** | `pmj/stats/spc.py` 零依赖引擎（常数表 + I-MR/XBar-R/S/P/NP/C/U/CUSUM/EWMA + Nelson 8 条）+ `spc_report.py` + CLI `--spc`；独立渲染路径不动单单元基线；exe v1.6.0.0；见 §11 第八阶段 |
+| Phase 2B 剩余 | 待开始 | Strip/Wafer Map 热图、Capability Sixpack、Pareto、HTML 索引 |
 | Phase 3 | 按需 | — |
 | Phase 4 | 默认不启动 | — |
 
@@ -816,9 +817,62 @@ classic 26/26、316 单元基准 0 差异 —— **证明新增路径零回归**
 **exe 重建 v1.5.0.0**：`--dashboard` 是交付能力，必须重打包；归档 v1.4.0.0。
 单单元报表输出字节级未变（PNG 基线已证），重打包只为附带看板入口。
 
-**仍未做**：Phase 2B（I-MR / XBar-R / CUSUM / EWMA + Nelson 判异；
-Strip/Wafer Map 热图、Capability Sixpack、Pareto、HTML 索引）、
-平台级 JMP 值、Minitab 对标值。
+---
+
+### SPC 控制图（第八阶段 = Phase 2B 控制图，2026-12-01）
+
+**目标**：把 JMP/Minitab 的 SPC 控制图能力落到本项目，作为多单元之外的
+「单序列时序判异」入口，与 2A 看板（横向跨单元对比）正交。
+
+**实现**（全部零依赖、纯函数，纪律同 `aggregate.py`——`spc.py` 只 import
+numpy/math，绝不碰 matplotlib/scipy，保证裸 numpy 目标机可 import）：
+
+- `pmj/stats/spc.py`
+  - **控制图常数表** d2 / d3 / c4 / A2 / A3 / D3 / D4 / B3 / B4，n=2..10，
+    取 ASTM E2587 / Montgomery Table VI 表值（业界惯例的 4 位取整）。
+  - **图型计算**：`individuals_moving_range`（I-MR）、`xbar_r`、`xbar_s`、
+    `p_chart`（可变样本量、逐点 σ、限 clip 到 [0,1]）、`np_chart`、`c_chart`、
+    `u_chart`（可变面积、逐点 σ）、`cusum`（双侧表格型，k=0.5σ、h=4σ）、
+    `ewma`（**精确随时间收紧**的方差因子 `σ√(λ/(2-λ)(1-(1-λ)^{2i}))`，
+    不用稳态极限，避免前若干点过控）。
+  - **Nelson 8 条判异** `nelson_rules`：在 `z=(x-center)/σ` 上检测，返回
+    `{规则号: [闭合点下标]}`；多条同时命中保留完整归因，`nelson_points`
+    折叠成逐点标注给渲染层。**关键口径**：恰在中心线的点不算任何一侧、
+    打断同侧 run（严格不等式），因此全零序列只可能触发 R7（内区带）。
+- `pmj/reports/spc_report.py`：单单元一页四面板（I / MR / CUSUM / EWMA），
+  判异红圈 + 标题下命中点数与规则号汇总，图内全英文取自 `LABELS["spc"]`，
+  配色取自 `PALETTE`。**独立新渲染路径**，不 import 单单元报告。
+- CLI `--spc`：单单元模式在每个 `{name}_dist.png` 旁追加 `{name}_spc.png`；
+  批量模式逐文件追加。`is_batch` 判定不变，不触碰 `summary.csv`。
+
+**口径与 I-MR 权威实现对齐**：`scipy_ref.control_chart` 用数值积分 d2(2)=
+1.1283791671；本模块用表值 1.128，二者相对偏差 ~3.4e-4（取整所致），
+`sigma_within = MR̄/d2(2)`、`mr_ucl = D4(2)·MR̄ = 3.267·MR̄` 结构完全一致。
+`test_imr_matches_scipy_reference` 以 rel=1e-3 锁定。
+
+**测试** `tests/test_spc.py`（33 例）：常数对表逐值 + 内部恒等式
+（`A2=3/(d2√n)`、D3/B3 在各自 n 截断处为 0）；I-MR 对 scipy 参考；
+Xbar-R/S 限值与常数；四个计数图的违例索引；CUSUM/EWMA 阶跃命中 + 受控零命中
++ EWMA 精确极限从 target 起单调收紧；Nelson 每条构造精确闭合点、受控序列
+（seed 36 验证）零命中、全零序列只 R7。
+
+**验证四件套全绿**（证明 SPC 是独立路径、对既有基线零回归）：golden
+`--check` 20 例逐字节；verify 18 PASS / 2 BOUNDARY / 0 FAIL；PNG
+default 26/26 + classic 26/26；316 单元基准仅 Q1/Q3；`pytest -q`
+**125 passed**（+33）。
+
+**exe 重建 v1.6.0.0**：归档 v1.5.0.0 → `_archive/分布报表生成器_v1.5.0.0_dash.exe`。
+实机校验：版本资源 `FileVersion/ProductVersion=1.6.0.0`；exe 跑
+`normal_n156`（带 `--lsl 40 --usl 65`）default 锚点 `6b0d88b4…c14474`、
+classic `3993aba8…dbf13` **逐字节一致**；exe 跑 `--spc` 产出 `normal_n156_spc.png`
+与源码渲染（同 name）**逐字节一致 `319b69a6…`**，证明冻结 bundle 即最终源码、
+spc 模块在裸 bundle 内可 import；无 error log。
+
+**红线**：SPC 是过程控制展示，控制限/判异沿用标准常数与 Nelson 原文，
+**不新增对 JMP/Minitab 的对标宣称**（平台级 JMP SPC 报表值、Minitab 值仍 PENDING）。
+
+**仍未做**：Phase 2B 剩余（Strip/Wafer Map 热图、Capability Sixpack、
+Pareto、HTML 索引）、平台级 JMP 值、Minitab 对标值。
 
 ---
 
